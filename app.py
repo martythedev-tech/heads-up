@@ -49,7 +49,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.24.0"
+VERSION = "0.25.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -1187,19 +1187,27 @@ async def api_inventory_delete(request):
 
 
 async def api_inventory_preview(request):
-    """What a draft entry would match right now (open entries only)."""
+    """What a draft entry would match right now: open items, and how many its version already fixes."""
     need_user(request)
     body = await request.json()
     raw = body.get("terms")
     terms = [t.strip() for t in (raw if isinstance(raw, list) else str(raw or "").split(",")) if len(t.strip()) >= 2][:INV.MAX_TERMS]
     if not terms:
         return web.json_response({"count": 0, "examples": []})
-    hits = [v for v in build_state(request.app["db"], [{"name": "draft", "terms": terms}])["vulns"]
-            if v["ours"] and v["group"] != "done"]
+    draft = {"name": str(body.get("name") or "draft")[:60] or "draft", "terms": terms,
+             "version": str(body.get("version") or "")[:120]}
+    return web.json_response(inventory_preview(request.app["db"], draft))
+
+
+def inventory_preview(db, draft):
+    """A draft entry -> {count: open items it matches, fixed: matching items its version already fixes, examples}."""
+    ours = [v for v in build_state(db, [draft])["vulns"] if v["ours"]]
+    hits = [v for v in ours if v["group"] != "done"]
     order = {"act": 0, "soon": 1, "aware": 2}
     hits.sort(key=lambda v: v["latest"] or "", reverse=True)   # newest first...
     hits.sort(key=lambda v: order.get(v["group"], 3))          # ...within Act now, Patch soon, For awareness
-    return web.json_response({"count": len(hits), "examples": [{"title": v["title"], "group": v["group"]} for v in hits[:8]]})
+    return {"count": len(hits), "fixed": sum(1 for v in ours if v.get("autoDone")),
+            "examples": [{"title": v["title"], "group": v["group"]} for v in hits[:8]]}
 
 
 async def api_charts(request):

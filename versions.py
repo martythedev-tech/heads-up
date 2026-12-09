@@ -286,6 +286,13 @@ def why_done(result):
         if n["state"] == "msfixed":
             return f"fixed in the {n['fix']} update"
         return f"fix {n['fix']}" if n.get("fix") else f"affected up to {n['upto']}"
-    runs = ", ".join(f"{n['product']} {n['version']} ({basis(n)})" for n in result["notes"]
-                     if n["state"] in DONE_STATES)
+    # products with the same version and reason are named once: "IIS and Microsoft .NET Framework
+    # patched through December 2026 (fixed in the December 2026 update)", not the phrase twice
+    groups = {}
+    for n in result["notes"]:
+        if n["state"] in DONE_STATES:
+            groups.setdefault((n["version"], basis(n)), []).append(n["product"])
+    def names(ps):
+        return ps[0] if len(ps) == 1 else ", ".join(ps[:-1]) + " and " + ps[-1]
+    runs = "; ".join(f"{names(ps)} {ver} ({why})" for (ver, why), ps in groups.items())
     return [["Fixed in the version you run", True], [f": {runs}.", False]]

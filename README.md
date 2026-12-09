@@ -53,9 +53,10 @@ wording check misses, the **old-CVE check** catches: signed-in users see a
 names them (dates from the CVE records), each with a link to the source and a
 "Looks right" button for the real ones (`cvecheck.py`).
 
-**Where it comes from**: click a source card to show only what that source
-reports (each card shows how many open items it has; "site ↗" opens the
-source itself). An item's page has a "Where this comes from" box: for each CVE,
+**Where it comes from**: the row of sources at the top shows each one's open
+items and whether its last check worked (green, amber when late, red when it
+failed; hover for what the source is). Click one to show everything that
+source reports, whatever "Only what we run" says; "↗" opens the source itself. An item's page has a "Where this comes from" box: for each CVE,
 the pages that name it (Cloudflare briefing, CISA's list, vendor advisories,
 Ubuntu notices) and who says it's exploited (CISA, VulnCheck, Microsoft,
 Fortinet, Broadcom, CISA's SSVC rating), each linked. It's left out when a
@@ -71,7 +72,9 @@ only (CISA/VulnCheck vendor and product, Microsoft product, Fortinet products,
 VMware products, Node.js, TrueNAS, Ubuntu packages, Cloudflare title and topics), never descriptions; a
 live preview shows what an entry would match. "Ubuntu" matches every Ubuntu
 notice, whether or not the package is installed. Matching entries are marked
-WE RUN, sorted first and can be shown alone ("Only what we run"). If attackers
+WE RUN and sorted first. While the list has entries the page starts with
+"Only what we run" on (each browser remembers if someone turns it off); a
+search, or picking a source, still shows everything. If attackers
 are using it, it goes to **Act now** whatever its age or source; if it is
 serious (CVSS 7+, Ubuntu high/critical, a Cloudflare briefing, TrueNAS
 High/Critical) to **Patch soon**. When the only link is a TrueNAS impact

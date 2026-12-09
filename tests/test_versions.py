@@ -329,6 +329,25 @@ def test_old_microsoft_cve_closes_through_build_state():
                       " (fixed in the July 2026 update)."), why(v)
 
 
+def test_two_products_patched_the_same_month_are_named_once():
+    db = fresh_ms("2026-Jul")
+    other = {**WIN, "name": "Windows Server", "terms": ["Microsoft Windows"]}
+    v = next(v for v in app.build_state(db, [{**WIN, "version": "2026-11"}, {**other, "version": "2026-11"}])["vulns"]
+             if v["id"] == "vc:CVE-2026-54121")
+    assert why(v) == ("Fixed in the version you run: Microsoft Windows and Windows Server patched through November 2026"
+                      " (fixed in the July 2026 update)."), why(v)
+
+
+def test_what_we_run_preview_counts_what_the_version_already_fixes():
+    # the edit form said "Matches 2 open items: Act now ..." for IIS patched through December,
+    # while the list (rightly) had both in Done
+    db = fresh_ms("2026-Jul")
+    before = app.inventory_preview(db, {**WIN, "version": ""})
+    after = app.inventory_preview(db, {**WIN, "version": "2026-11"})
+    assert before["count"] >= 1 and before["fixed"] == 0, before
+    assert after["count"] == before["count"] - 1 and after["fixed"] == 1, after
+
+
 def test_old_microsoft_cve_shows_its_fix_month_without_a_version():
     v = ms_vuln(fresh_ms("2026-Jul"), "")
     assert v["group"] != "done" and "Microsoft fix out (July 2026 updates)." in why(v), why(v)

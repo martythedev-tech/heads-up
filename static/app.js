@@ -33,7 +33,9 @@ let openId = null;
 const shown = { act: 25, soon: 25, aware: 12, done: 25 };
 let showDone = false;
 let srcFilter = null;   // a SOURCES key: only items that source reports
-let oursOnly = (() => { try { return localStorage.getItem("hu.oursOnly") === "1"; } catch { return false; } })();
+// On unless this browser switched it off: with a What-we-run list, Act now is otherwise mostly
+// products nobody here runs (matches() ignores it while the list is empty or during a search).
+let oursOnly = (() => { try { return localStorage.getItem("hu.oursOnly") !== "0"; } catch { return true; } })();
 
 const prevVisit = (() => { try { return Number(localStorage.getItem("hu.lastVisit")) || 0; } catch { return 0; } })();
 setTimeout(() => { try { localStorage.setItem("hu.lastVisit", String(Date.now() / 1000)); } catch {} }, 15000);
@@ -124,8 +126,9 @@ function buildVulns() {
 
 function matches(v) {
   // A search looks everywhere: "Only what we run" applies to browsing, not to it.
+  // A source filter shows everything that source reports (its count says how many), like a search does.
   if (srcFilter && !FROM[srcFilter](v)) return false;
-  if (!query) return !(oursOnly && data.inventoryCount && !(v.ours || []).length);
+  if (!query && !srcFilter) return !(oursOnly && data.inventoryCount && !(v.ours || []).length);
   const hay = [v.title, v.desc, v.id, v.ms.length ? "microsoft ms" : "",
     ...v.items.flatMap((i) => [i.title, i.headline, i.tags.join(" "), i.extra?.packages?.join(" ")]),
     ...v.cveList.map((c) => c.id)].join(" ").toLowerCase();
@@ -266,12 +269,11 @@ function renderSources() {
     const cls = failing ? "bad" : ok && data.now - ok < s.stale ? "ok" : ok ? "warn" : "";
     const text = failing ? "Last check failed, showing older data" : ok ? `Checked ${ago(ok)}` : "Not checked yet";
     const n = vulns.filter((v) => !v.done && FROM[key](v)).length;
-    return `<div class="src-card ${srcFilter === key ? "on" : ""}" data-src-filter="${key}" role="button" tabindex="0"
-        title="${srcFilter === key ? "Show everything again" : `Show only what ${esc(s.name)} reports`}">
-      <span class="badge ${key}">${s.name}</span>
-      <div class="what">${s.what.replace("{products}", esc((data.fortinetProducts || []).join(", ").replace("FortiOS", "FortiGate/FortiOS")))}</div>
-      <div class="fresh"><span class="dot ${cls}"></span>${text} · ${n} open
-        <a href="${s.url}" target="_blank" rel="noopener" title="${esc(s.name)}'s own site">site ↗</a></div></div>`;
+    const what = s.what.replace("{products}", (data.fortinetProducts || []).join(", ").replace("FortiOS", "FortiGate/FortiOS"));
+    const tip = `${what}\n${text}.\n${srcFilter === key ? "Click to show everything again." : `Click to show only what ${s.name} reports.`}`;
+    return `<div class="src-chip ${srcFilter === key ? "on" : ""} ${failing ? "bad" : ""}" data-src-filter="${key}" role="button" tabindex="0" title="${esc(tip)}">
+      <span class="badge ${key}">${s.name}</span><span class="n">${n} open</span><span class="dot ${cls}" aria-label="${esc(text)}"></span>
+      <a class="site" href="${s.url}" target="_blank" rel="noopener" title="Open ${esc(s.name)}'s own site">↗</a></div>`;
   }).join("");
 }
 
@@ -287,10 +289,18 @@ function renderFilter() {
   bar.hidden = !data.inventoryCount && !srcFilter;
   if (bar.hidden) return;
   const n = vulns.filter((v) => (v.ours || []).length && !v.done).length;
+  const others = vulns.filter((v) => !(v.ours || []).length && !v.done).length;
   const ours = data.inventoryCount ? `<button class="ghost ${oursOnly ? "on" : ""}" data-ours-only>${oursOnly ? "✓ " : ""}Only what we run</button>
-    <span>${n} open item${n === 1 ? "" : "s"} affect${n === 1 ? "s" : ""} products on your list (marked <span class="ours">WE RUN</span>).</span>` : "";
-  const src = srcFilter ? `<button class="ghost on" data-src-filter="${srcFilter}" title="Show everything again">✓ Only ${esc(SOURCES[srcFilter].name)} ✕</button>` : "";
-  bar.innerHTML = src + ours;
+    <span>${oursOnly && !query
+      ? `Showing the ${n} open item${n === 1 ? "" : "s"} for products on your list (marked <span class="ours">WE RUN</span>); ${others} for other products are hidden.`
+      : `${n} open item${n === 1 ? "" : "s"} affect${n === 1 ? "s" : ""} products on your list (marked <span class="ours">WE RUN</span>).`}</span>` : "";
+  if (srcFilter) {   // "Only what we run" doesn't apply while one source is picked
+    const k = vulns.filter((v) => !v.done && FROM[srcFilter](v)).length;
+    bar.innerHTML = `<button class="ghost on" data-src-filter="${srcFilter}" title="Show everything again">✓ Only ${esc(SOURCES[srcFilter].name)} ✕</button>
+      <span>Showing all ${k} open item${k === 1 ? "" : "s"} ${esc(SOURCES[srcFilter].name)} reports, whether or not you run the product.</span>`;
+    return;
+  }
+  bar.innerHTML = ours;
 }
 
 // CVEs much older than the item that names them (cvecheck.py): often one it only referred to.
@@ -968,7 +978,14 @@ function invFormBox(e) {
     <p class="help small">Whole words, any case, matched against product names only (not descriptions). FortiGate shows up as <b>FortiOS</b> in Fortinet's and CISA's lists, so use “FortiGate, FortiOS”.</p>
     <div class="inv-preview" id="inv-preview"></div>
     <label>Versions we run (optional)<input name="version" maxlength="120" value="${esc(e.version || "")}" placeholder="e.g. 7.4.8 · 7.4.x for a mix · 2026-11 for Microsoft · 8.0 U3m for vCenter"></label>
-    <p class="help small">Fortinet, TrueNAS, VMware and Node.js advisories are checked against these: when every version you run already has the fix, the item moves to Done by itself. For Microsoft products enter the month you're patched through (e.g. 2026-11 once November's Patch Tuesday update is installed everywhere): anything Microsoft fixed in that month or earlier moves to Done. VMware vCenter: the update (8.0 U3m) or the appliance version (8.0.3.01200); ESXi: the release and build (8.0 U3k build 25595708). Node.js: the exact version (24.22.2), or 24.x for a whole line. Other sources don't publish fixed versions, so there it's a note. Use 7.4.x when you have several patch levels on one line: Heads Up then tells you which version to check for, but won't close the item by itself.</p>
+    <div class="help small">When every version you run already has the fix, the item moves to Done by itself. What to enter:
+      <ul class="plain help-list">
+        <li><b>Microsoft</b>: the month you're patched through, e.g. <code>2026-12</code> once December's Patch Tuesday update is installed everywhere. Update it every month.</li>
+        <li><b>Fortinet, TrueNAS</b>: the version, e.g. <code>7.4.8</code>; <code>7.4.x</code> when you have a mix (then it tells you what to check, but won't close items by itself).</li>
+        <li><b>VMware</b>: vCenter <code>8.0 U3m</code> or <code>8.0.3.01200</code>; ESXi <code>8.0 U3k build 25595708</code>.</li>
+        <li><b>Node.js</b>: <code>24.22.2</code>, or <code>24.x</code> for a whole line.</li>
+        <li><b>Anything else</b>: vendors don't publish fixed versions, so it's just a note.</li>
+      </ul></div>
     <label>Note (optional)<input name="note" maxlength="200" value="${esc(e.note || "")}" placeholder="e.g. 2 firewalls at HQ, owner: network team"></label>
     <p class="err" id="inv-err"></p>
     <div class="actions"><button type="button" class="ghost" id="inv-cancel">Cancel</button><button class="primary">${isNew ? "Add" : "Save"}</button></div>
@@ -986,12 +1003,14 @@ function schedulePreview(form) {
     const box = $("#inv-preview");
     if (!box) return;
     if (!terms) { box.innerHTML = ""; return; }
-    const r = await post("/api/inventory/preview", { terms });
-    const j = await r.json().catch(() => ({ count: 0, examples: [] }));
+    // the version counts too: items it already has the fix for are Done, not open
+    const r = await post("/api/inventory/preview", { terms, name: form.name.value, version: form.version.value });
+    const j = await r.json().catch(() => ({ count: 0, fixed: 0, examples: [] }));
     if (!$("#inv-preview")) return;
+    const fixed = j.fixed ? ` <span class="muted">${j.fixed} more ${j.fixed === 1 ? "is" : "are"} already fixed in the version you run (Done).</span>` : "";
     box.innerHTML = j.count
-      ? `Matches <b>${j.count}</b> open item${j.count === 1 ? "" : "s"} right now:<ul>${j.examples.map((x) => `<li><span class="muted">${esc(GROUPS[x.group]?.title || x.group)}:</span> ${esc(x.title)}</li>`).join("")}</ul>`
-      : `<span class="muted">Matches nothing open right now. That's fine: it's checked again every time something new comes in.</span>`;
+      ? `Matches <b>${j.count}</b> open item${j.count === 1 ? "" : "s"} right now:${fixed}<ul>${j.examples.map((x) => `<li><span class="muted">${esc(GROUPS[x.group]?.title || x.group)}:</span> ${esc(x.title)}</li>`).join("")}</ul>`
+      : `<span class="muted">${j.fixed ? `Nothing open: ${j.fixed} matching item${j.fixed === 1 ? " is" : "s are"} already fixed in the version you run (Done).` : "Matches nothing open right now."} That's fine: it's checked again every time something new comes in.</span>`;
   }, 350);
 }
 
@@ -1016,7 +1035,7 @@ function renderInventory() {
   if (add) add.onclick = () => { invForm = {}; renderInventory(); };
   const form = $("#inv-form");
   if (form) {
-    form.name.oninput = form.terms.oninput = () => schedulePreview(form);
+    form.name.oninput = form.terms.oninput = form.version.oninput = () => schedulePreview(form);
     $("#inv-cancel").onclick = () => { invForm = null; renderInventory(); };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
@@ -1412,7 +1431,7 @@ document.addEventListener("click", (e) => {
 $("#scrim").onclick = closeDrawer;
 $("#q").addEventListener("input", (e) => { query = e.target.value.trim().toLowerCase(); searchStored(); render(); });
 document.addEventListener("keydown", (e) => {
-  const card = e.target.closest?.(".src-card[data-src-filter]");
+  const card = e.target.closest?.(".src-chip[data-src-filter]");
   if (card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); card.click(); return; }
   if (e.key === "Escape" && (openId || hooksOpen || accountOpen || invOpen) && !$("#login").open) closeDrawer();
   if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { e.preventDefault(); $("#q").focus(); }
