@@ -191,8 +191,10 @@ def parse(page, num):
         sv = re.search(r"in the\s+(Critical|Important|Moderate|Low)\s+severity", plain)
         av = re.search(r"Known Attack Vectors:\s*(.+?)\s*(?:Resolution:|Workarounds?:|$)", plain)
         notes = re.search(r"Notes?:\s*(.+?)\s*(?:Response Matrix|$)", plain)
+        anchor = re.search(r'\bid="([^"]+)"', h.group(0)[:h.group(0).find(">")]) if h.group(1) is not None else None
         sections.append({
             "ref": sm.group(1), "title": CVE_TAIL.sub("", sm.group(2)).strip(),
+            "anchor": html.unescape(anchor[1]) if anchor else None,
             "cves": CVE_RE.findall(head) or CT.own(plain[:400]),
             "cvss": float(cm.group(1).rstrip(".")) if cm else None,
             "severity": sv.group(1) if sv else None,
@@ -346,7 +348,7 @@ def cve_info(db, cve_ids):
                 cvss = x["cvss"]
             out[c] = {"id": x["id"], "rev": x["rev"], "title": x["title"], "link": x["link"],
                       "published": x["published"], "severity": (s or {}).get("severity") or x["severity"],
-                      "cvss": cvss, "section": (s or {}).get("title"),
+                      "cvss": cvss, "section": (s or {}).get("title"), "anchor": (s or {}).get("anchor"),
                       "exploited": bool((s or {}).get("exploited")), "products": x["products"]}
     return out
 

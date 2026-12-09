@@ -36,7 +36,7 @@ ITEM_DAYS = 365            # releases this recent are on the list
 RECHECK_DAYS = 30          # releases this recent are read again once a day (pages get updates)
 RECHECK_EVERY = 86400
 SCHEDULE_EVERY = 86400
-PARSER = 2                 # bump when parse() changes what it reads: every stored release is read again once
+PARSER = 3                 # bump when parse() changes what it reads: every stored release is read again once
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS nodejs (
@@ -136,8 +136,10 @@ def parse(page, slug, link, feed_date=None):
         # the issue's own CVEs are the "(CVE-...)" before the severity; a CVE named in the title
         # ("Incomplete fix for CVE-2026-106072: ...") is an older issue, not one fixed here
         own = CVE_RE.findall(m["cves"] or "") or CT.own(head)
+        anchor = re.search(r'\bid="([^"]+)"', h[0][:h[0].find(">")])   # the heading's own anchor
         issues.append({"title": m["title"].strip().rstrip(":"), "cves": list(dict.fromkeys(own)),
-                       "severity": m["sev"].lower(), "lines": hit, "impact": impact[:300]})
+                       "severity": m["sev"].lower(), "lines": hit, "impact": impact[:300],
+                       "anchor": html.unescape(anchor[1]) if anchor else None})
     counts = {}
     for x in issues:
         counts[x["severity"]] = counts.get(x["severity"], 0) + 1
@@ -349,7 +351,7 @@ def cve_info(db, cve_ids):
         for c in cves:
             issue = next((i for i in x["issues"] if c in i["cves"]), {})
             out[c] = {**{k: x[k] for k in ("id", "title", "link", "published", "status", "lines", "fixes", "others", "recentEol")},
-                      "issue": issue.get("title"), "severity": issue.get("severity"),
+                      "issue": issue.get("title"), "severity": issue.get("severity"), "anchor": issue.get("anchor"),
                       "affects": issue.get("lines") or x["lines"]}
     return out
 

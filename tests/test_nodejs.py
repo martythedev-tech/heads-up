@@ -345,4 +345,11 @@ def test_announce_when_announced_and_when_out():
     assert len(hooks.sent) == 2
 
 
+def test_each_issue_keeps_its_headings_anchor():
+    # the page links straight to the issue (nodejs.org/...#<heading id>), not the top of the release notes
+    d = rel("december-2026")
+    assert all(i["anchor"] for i in d["issues"]), [i["title"] for i in d["issues"] if not i["anchor"]]
+    i = next(i for i in d["issues"] if "CVE-2026-143943" in i["cves"])
+    assert i["anchor"].startswith("incomplete-fix-for-cve-2026-106072-") and i["anchor"].endswith("cve-2026-143943---high")
+
 helpers.run_tests(globals())

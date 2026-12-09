@@ -508,10 +508,10 @@ function vmBox(v) {
       ${a.products?.length ? `<span class="k">Products</span><span>${a.products.map(esc).join(", ")}</span>` : ""}
       ${a.cvss != null ? `<span class="k">Broadcom's score</span><span><b class="v ${sev ? sev.cls : "none"}">${esc(a.severity || (sev ? sev.label : ""))} · up to ${a.cvss.toFixed(1)}</b></span>` : ""}
       ${a.exploited ? `<span class="k">Exploited</span><span><b class="v crit">Broadcom says it is exploited in the wild</b></span>` : ""}
-      ${a.section && !a.sections ? `<span class="k">This CVE</span><span>${esc(a.section)}${a.cvss != null ? ` (${a.cvss.toFixed(1)})` : ""}</span>` : ""}
+      ${a.section && !a.sections ? `<span class="k">This CVE</span><span>${link(deepLink(a.link, a.anchor, a.section), a.section)}${a.cvss != null ? ` (${a.cvss.toFixed(1)})` : ""}</span>` : ""}
       ${fixes.length ? `<span class="k">Fixed in</span><span><ul class="small plain fn-fixes">${fixes.map((f) => `<li>${esc(f.product)} ${esc(f.line)}: ${f.fixed ? `<b>${esc(f.fixed)}</b>` : "no fix for some of its CVEs yet (see the advisory)"}</li>`).join("")}</ul></span>` : ""}
     </div>
-    ${shown.length ? `<ul class="small plain vm-sections">${shown.map((s) => `<li><b>${s.cvss != null ? s.cvss.toFixed(1) : "–"}</b> ${esc(s.title)} <span class="muted">${esc(s.cves.join(", "))}</span>${s.exploited ? ` <b class="v crit">exploited</b>` : ""}</li>`).join("")}${sections.length > shown.length ? `<li class="muted">+${sections.length - shown.length} more in the advisory</li>` : ""}</ul>` : ""}
+    ${shown.length ? `<ul class="small plain vm-sections">${shown.map((s) => `<li><b>${s.cvss != null ? s.cvss.toFixed(1) : "–"}</b> ${link(deepLink(a.link, s.anchor, s.title), s.title)} <span class="muted">${esc(s.cves.join(", "))}</span>${s.exploited ? ` <b class="v crit">exploited</b>` : ""}</li>`).join("")}${sections.length > shown.length ? `<li class="muted">+${sections.length - shown.length} more in the advisory</li>` : ""}</ul>` : ""}
     <p class="small muted">The advisory has the full response matrix, workarounds and Broadcom's FAQ.</p></div>`;
   }).join("");
 }
@@ -537,10 +537,10 @@ function njBox(v) {
       ${counts ? `<span class="k">Issues</span><span><b class="v ${cls[r.highest] || "none"}">${esc(counts)}</b></span>` : ""}
       ${upcoming ? `<span class="k">Due</span><span>on or shortly after ${esc(day(r.published))}, for ${(r.lines || []).map((m) => `${m}.x`).join(", ")}</span>` : ""}
       ${fixes.length ? `<span class="k">Fixed in</span><span><ul class="small plain fn-fixes">${fixes.map(([m, ver]) => `<li>${esc(m)}.x: <b>${esc(ver)}</b></li>`).join("")}${eol.length ? `<li class="muted">${eol.map((m) => `${esc(m)}.x`).join(", ")}: end-of-life, no fix</li>` : ""}</ul></span>` : ""}
-      ${r.issue ? `<span class="k">This CVE</span><span>${esc(r.issue)}${r.severity ? ` (${esc(r.severity)})` : ""}${r.affects?.length ? `, on ${r.affects.map((m) => `${m}.x`).join(", ")}` : ""}</span>` : ""}
+      ${r.issue ? `<span class="k">This CVE</span><span>${link(deepLink(r.link, r.anchor, r.issue), r.issue)}${r.severity ? ` (${esc(r.severity)})` : ""}${r.affects?.length ? `, on ${r.affects.map((m) => `${m}.x`).join(", ")}` : ""}</span>` : ""}
       ${r.deps?.length ? `<span class="k">Dependencies</span><span class="small">${r.deps.map(esc).join("; ")}</span>` : ""}
     </div>
-    ${shown.length ? `<ul class="small plain vm-sections">${shown.map((i) => `<li><b class="v ${cls[i.severity] || "none"}">${esc(i.severity)}</b> ${esc(i.title)} <span class="muted">${esc(i.cves.join(", "))}${i.lines?.length ? ` · ${i.lines.map((m) => `${m}.x`).join(", ")}` : ""}</span></li>`).join("")}${issues.length > shown.length ? `<li class="muted">+${issues.length - shown.length} more in the release notes</li>` : ""}</ul>` : ""}
+    ${shown.length ? `<ul class="small plain vm-sections">${shown.map((i) => `<li><b class="v ${cls[i.severity] || "none"}">${esc(i.severity)}</b> ${link(deepLink(r.link, i.anchor, i.title), i.title)} <span class="muted">${esc(i.cves.join(", "))}${i.lines?.length ? ` · ${i.lines.map((m) => `${m}.x`).join(", ")}` : ""}</span></li>`).join("")}${issues.length > shown.length ? `<li class="muted">+${issues.length - shown.length} more in the release notes</li>` : ""}</ul>` : ""}
     <p class="small muted">${upcoming ? "The Node.js project publishes the issues and fixed versions on release day." : "The release notes describe each issue and who it affects."}</p></div>`;
   }).join("");
 }
@@ -628,6 +628,17 @@ const ITEM_LABEL = {
   nodejs: (i) => `Node.js release, ${day(i.published)}`,
 };
 
+// A link to one part of a page: its heading's anchor, or else (older advisories, stored
+// before anchors were kept) a text fragment that scrolls to and highlights the words.
+function deepLink(base, anchor, text) {
+  if (!base) return base;
+  if (anchor) return `${base.split("#")[0]}#${encodeURIComponent(anchor)}`;
+  const words = String(text || "").trim().split(/\s+/).slice(0, 6).join(" ");
+  if (!words) return base;
+  const frag = encodeURIComponent(words).replace(/-/g, "%2D").replace(/'/g, "%27");
+  return `${base.split("#")[0]}#:~:text=${frag}`;
+}
+
 function link(href, text, title) {
   return `<a href="${esc(href)}" target="_blank" rel="noopener"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</a>`;
 }
@@ -643,8 +654,8 @@ function namedIn(v, c) {
   const pages = [
     c.msrc && [`https://msrc.microsoft.com/update-guide/vulnerability/${c.id}`, `Microsoft ${c.msrc.releaseLabel}`],
     c.fortinet && [c.fortinet.link, `Fortinet ${c.fortinet.id}`],
-    c.vmsa && [c.vmsa.link, c.vmsa.id],
-    c.nodejs && [c.nodejs.link, `Node.js release, ${day(c.nodejs.published)}`],
+    c.vmsa && [deepLink(c.vmsa.link, c.vmsa.anchor, c.vmsa.section), c.vmsa.id],
+    c.nodejs && [deepLink(c.nodejs.link, c.nodejs.anchor, c.nodejs.issue), `Node.js release, ${day(c.nodejs.published)}`],
     c.truenas && [c.truenas.link, "TrueNAS"],
   ];
   for (const p of pages) if (p && p[0] && !out.has(p[0])) out.set(p[0], link(p[0], p[1]));

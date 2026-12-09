@@ -252,4 +252,10 @@ def test_announce_new_advisories_once():
     assert len(hooks.sent) == 1
 
 
+def test_sections_keep_their_headings_anchor():
+    r = S.parse(PAGE[39626], 39626)
+    a = next(s for s in r["sections"] if s["ref"] == "3a")
+    assert a["anchor"].startswith("VMSA20260011.-3a.vCenterauthentication-bypass"), a["anchor"]
+    assert S.parse(PAGE[39625], 39625)["sections"][0]["anchor"].startswith("VMSA20260010_ApacheHTTPD-3.")
+
 helpers.run_tests(globals())

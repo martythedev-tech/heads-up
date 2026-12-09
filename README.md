@@ -60,6 +60,9 @@ the pages that name it (Cloudflare briefing, CISA's list, vendor advisories,
 Ubuntu notices) and who says it's exploited (CISA, VulnCheck, Microsoft,
 Fortinet, Broadcom, CISA's SSVC rating), each linked. It's left out when a
 single page names every CVE and nobody reports attacks.
+Links to a Node.js release or a VMware advisory go straight to the issue or
+section about that CVE (the heading's own anchor; for VMware advisories read
+before 0.24.0, a text link that scrolls to and highlights the section title).
 
 **What we run** (signed-in users; admins edit): the products your
 organisation uses, each with the words that identify it in the feeds (e.g.
