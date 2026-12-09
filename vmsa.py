@@ -30,6 +30,7 @@ from datetime import date, datetime, timedelta
 
 from aiohttp import ClientTimeout
 
+import cvetext as CT
 import vmware as VM
 
 PAGE = "https://support.broadcom.com/web/ecx/support-content-notification/-/external/content/SecurityAdvisories/0/{}"
@@ -192,7 +193,7 @@ def parse(page, num):
         notes = re.search(r"Notes?:\s*(.+?)\s*(?:Response Matrix|$)", plain)
         sections.append({
             "ref": sm.group(1), "title": CVE_TAIL.sub("", sm.group(2)).strip(),
-            "cves": CVE_RE.findall(head) or CVE_RE.findall(plain[:400]),
+            "cves": CVE_RE.findall(head) or CT.own(plain[:400]),
             "cvss": float(cm.group(1).rstrip(".")) if cm else None,
             "severity": sv.group(1) if sv else None,
             "vector": av.group(1)[:400] if av else None,
@@ -200,7 +201,7 @@ def parse(page, num):
         })
     ranges = [r for t in tables(page) for r in matrix_ranges(t)]
     cves = list(dict.fromkeys(CVE_RE.findall(fields.get("cve(s)") or "") + [c for s in sections for c in s["cves"]]
-                              + CVE_RE.findall(synopsis)))
+                              + CT.own(synopsis)))
     cvss = max([s["cvss"] for s in sections if s["cvss"] is not None], default=None)
     if cvss is None:
         rm = re.search(r"([\d.]+)\s*$", fields.get("cvssv3 range") or "")

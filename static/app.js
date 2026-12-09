@@ -271,6 +271,27 @@ function renderFilter() {
     <span>${n} open item${n === 1 ? "" : "s"} affect${n === 1 ? "s" : ""} products on your list (marked <span class="ours">WE RUN</span>).</span>`;
 }
 
+// CVEs much older than the item that names them (cvecheck.py): often one it only referred to.
+function renderChecks() {
+  const box = $("#cve-checks");
+  const list = data.user ? data.cveChecks || [] : [];
+  box.hidden = !list.length;
+  if (box.hidden) return;
+  const rows = list.map((c) => {
+    const v = vulns.find((x) => x.items.some((i) => i.id === c.item));
+    return `<div class="check-row">
+      <div><b>${esc(c.cve)}</b> <span class="muted">published ${esc(day(c.cvePublished))}${c.kev ? " · on CISA's exploited list" : ""}</span>
+        <div class="small">named by ${esc(c.source)}: ${v ? `<button class="link" data-id="${esc(v.id)}">${esc(c.title)}</button>` : esc(c.title)}
+          <span class="muted">(${esc(day(c.published))}, ${c.days} days later)</span>
+          ${c.link ? `<a href="${esc(c.link)}" target="_blank" rel="noopener">Source ↗</a>` : ""}</div></div>
+      <button class="ghost" data-check-ok="${esc(c.key)}" title="This item really does cover this CVE: stop listing it">Looks right</button>
+    </div>`;
+  }).join("");
+  box.innerHTML = `<div class="check-head"><b>Please check ${list.length} CVE${list.length === 1 ? "" : "s"}</b>
+    <span class="muted">Each was published weeks before the item that names it. That's usually an older CVE the item only refers to,
+    and it brings that CVE's exploited flags along. Check the source: if it's right, mark it; if it's wrong, it's a reading bug to fix.</span></div>${rows}`;
+}
+
 function renderGroups(byGroup) {
   $("#groups").innerHTML = Object.entries(GROUPS).map(([k, g]) => {
     const list = byGroup[k];
@@ -312,6 +333,7 @@ function render() {
   renderSources();
   renderSummary(byGroup);
   renderFilter();
+  renderChecks();
   renderGroups(byGroup);
   $("#account").textContent = data.user ? data.user.name : "Sign in";
   $("#account").title = data.user ? "Your account" : "Sign in to track status";
@@ -345,6 +367,7 @@ function cfBox(v) {
     <div class="prose">
       ${todo ? `<div class="label">What to do now</div>${todo}` : `<p>${esc(it.summary)}</p>`}
       ${who ? `<div class="label">Who is affected</div>${who}` : ""}
+      ${(it.extra?.mentioned || []).length ? `<p class="muted small">Also refers to ${it.extra.mentioned.map(esc).join(", ")}: older CVEs it names but doesn't cover, so their alerts stay with their own items.</p>` : ""}
       <details class="full"><summary>Full briefing (what happened, timeline, sources)</summary>${it.body}</details>
     </div></div>`;
 }
@@ -1273,6 +1296,12 @@ document.addEventListener("click", (e) => {
     oursOnly = !oursOnly;
     try { localStorage.setItem("hu.oursOnly", oursOnly ? "1" : "0"); } catch {}
     return render();
+  }
+  const ok = e.target.closest("[data-check-ok]");
+  if (ok) {
+    ok.disabled = true;
+    post("/api/cve-check/ok", { key: ok.dataset.checkOk }).then((r) => { if (!r.ok) toast("Couldn't save that"); load(); });
+    return;
   }
   const jump = e.target.closest("[data-jump]");
   if (jump) {

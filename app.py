@@ -43,11 +43,13 @@ import vmware as VM
 import vmsa as VMSA
 import nodejs as NJ
 import ssvc as SSVC
+import cvetext as CT
+import cvecheck as CC
 import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.21.2"
+VERSION = "0.22.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -146,6 +148,7 @@ def db_open():
     VMSA.migrate(db)
     NJ.migrate(db)
     SSVC.migrate(db)
+    CC.migrate(db)
     return db
 
 
@@ -353,8 +356,11 @@ class Fetcher:
                 cats = it.findall("category")
                 category = next((c.text for c in cats if c.text in ("Needs attention", "Reference")), "")
                 tags = [c.text for c in cats if c.get("domain")]
-                cves = sorted({c.text for c in cats if c.text and CVE_RE.fullmatch(c.text)}
-                              | set(CVE_RE.findall(raw)))
+                # The briefing's own CVEs; older ones it only refers to ("an incomplete fix for
+                # CVE-...", "the original php2shell CVEs") are kept apart, see cvetext.py.
+                own, mentioned = CT.split(raw)
+                cves = sorted({c.text for c in cats if c.text and CVE_RE.fullmatch(c.text)} | set(own))
+                mentioned = sorted(set(mentioned) - set(cves))
                 body = sanitize(raw)
                 m = re.match(r"<p><strong>(.*?)</strong>.*?Last (?:checked|reviewed) <time datetime=\"([^\"]+)\"", body)
                 headline, checked = (m.group(1), m.group(2)) if m else ("", "")
@@ -377,7 +383,8 @@ class Fetcher:
                     "summary": re.sub(rf"^{re.escape(headline)}\.\s*", "", strip_tags(it.findtext("description") or "")),
                     "body": body, "cves": cves, "tags": tags, "fingerprint": guid,
                     "extra": {"chronology": [{"date": d, "text": strip_tags(t)} for d, t in chronology][:8],
-                              "author": it.findtext("dc:creator", namespaces=NS)},
+                              "author": it.findtext("dc:creator", namespaces=NS),
+                              "mentioned": mentioned},
                 })
             retire_missing(self.db, "zerowire", ids)
             source_ok(self.db, "zerowire", len(ids))
@@ -562,7 +569,7 @@ class Fetcher:
 
     async def enrich(self):
         rows = self.db.execute("SELECT source, cves FROM items WHERE active=1").fetchall()
-        everything, detailed, briefed, scored = set(), set(), set(), set()
+        everything, detailed, briefed, scored, checked = set(), set(), set(), set(), set()
         for r in rows:
             cves = json.loads(r["cves"] or "[]")
             everything.update(cves)
@@ -570,6 +577,8 @@ class Fetcher:
                 detailed.update(cves)
             if r["source"] == "zerowire":
                 briefed.update(cves)
+            if r["source"] in CC.SOURCES:  # the old-CVE check needs their publish dates
+                checked.update(cves)
             # Everything but Ubuntu notices, which carry thousands of CVEs and Ubuntu's own priority.
             if r["source"] != "ubuntu":
                 scored.update(cves)
@@ -610,9 +619,11 @@ class Fetcher:
             await VM.lookup(self.db, self.session)
         except Exception as e:
             log(f"VMware CVE records: {e!r}")
-        # CISA's SSVC rating from the CVE records: briefing and CISA CVEs first, then the rest scored
+        # CISA's SSVC rating (and publish date) from the CVE records: briefing, CISA and
+        # old-CVE-check CVEs first, then the rest scored
         try:
-            n = await SSVC.lookup(self.db, self.session, sorted(detailed), sorted(scored - detailed))
+            first = detailed | checked
+            n = await SSVC.lookup(self.db, self.session, sorted(first), sorted(scored - first))
             source_ok(self.db, "ssvc", n)
         except Exception as e:
             source_err(self.db, "ssvc", e)
@@ -879,6 +890,8 @@ def build_state(db, inventory=None):
         cves[cve_id]["nodejs"] = info
     for cve_id, s in SSVC.cve_info(db, cves).items():
         cves[cve_id]["ssvc"] = s
+    for cve_id, d in SSVC.published_dates(db, cves).items():
+        cves[cve_id]["published"] = d
     for cve_id, info in FN.cve_info(db, cves).items():
         cves[cve_id]["fortinet"] = info
         use_vendor_score(cves[cve_id], info, "Fortinet")
@@ -895,7 +908,8 @@ def build_state(db, inventory=None):
              db.execute("SELECT * FROM items WHERE active=1 ORDER BY updated DESC, published DESC")]
     sources = {r["name"]: dict(r) for r in db.execute("SELECT * FROM sources")}
     return {"items": items, "sources": sources, "kevTotal": len(kev),
-            "vulns": V.build(items, UBUNTU_RELEASES, INV.entries(db) if inventory is None else inventory)}
+            "vulns": V.build(items, UBUNTU_RELEASES, INV.entries(db) if inventory is None else inventory),
+            "cveChecks": CC.find(items, CC.ok_keys(db))}
 
 
 async def api_state(request):
@@ -1491,6 +1505,18 @@ async def api_triage(request):
     return web.json_response({"state": state, "note": note, "by": user, "at": t})
 
 
+async def api_cve_check_ok(request):
+    """Someone looked at an old CVE on a newer item and it is right: stop listing it."""
+    user = need_user(request)["name"]
+    k = str((await request.json()).get("key") or "")
+    db = request.app["db"]
+    if not any(c["key"] == k for c in build_state(db)["cveChecks"]):
+        raise web.HTTPBadRequest(text="Not on the list")
+    CC.mark_ok(db, k)
+    log(f"cve check {k} marked right by {user}")
+    return web.json_response({"ok": True})
+
+
 async def api_refresh(request):
     need_user(request)
     fetcher = request.app["fetcher"]
@@ -1573,6 +1599,7 @@ def make_app(db, fetcher):
     app.router.add_post("/api/logout", api_logout)
     app.router.add_post("/api/triage", api_triage)
     app.router.add_post("/api/refresh", api_refresh)
+    app.router.add_post("/api/cve-check/ok", api_cve_check_ok)
     app.router.add_get("/ca.crt", ca_cert)
     app.router.add_static("/static/", HERE / "static")
     return app

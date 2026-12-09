@@ -113,7 +113,7 @@ def test_why_and_webhooks_name_cisas_rating():
     add_item(db, "zw:a", "zerowire", ["CVE-2024-3400"])
     add_item(db, "zw:b", "zerowire", ["CVE-2026-7"])
     asyncio.run(SSVC.lookup(db, FakeSession({"CVE-2024-3400": REC}), ["CVE-2024-3400"], []))
-    db.execute("INSERT INTO ssvc_cve VALUES('CVE-2026-7', ?, 0)", (json.dumps(NONE),))
+    db.execute("INSERT INTO ssvc_cve(cve, ssvc, looked) VALUES('CVE-2026-7', ?, 0)", (json.dumps(NONE),))
     st = app.build_state(db)
     hot = next(v for v in st["vulns"] if v["id"] == "zw:a")
     calm = next(v for v in st["vulns"] if v["id"] == "zw:b")

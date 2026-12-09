@@ -43,6 +43,16 @@ CISA and VulnCheck lists, Fortinet, Exploit-DB and Metasploit), and a full CVE
 number Heads Up has never seen is looked up live in NVD. A search ignores "Only
 what we run". The main list itself doesn't change.
 
+**CVEs read from text** (Cloudflare, Node.js, VMware, Fortinet): an older CVE
+that a briefing or advisory only refers to ("an incomplete fix for CVE-...",
+"from the October release", "earlier briefing on ...") is not counted as its
+own, so it doesn't bring along that CVE's CISA listing or exploit flags
+(`cvetext.py`; a Cloudflare briefing shows the ones it refers to). What the
+wording check misses, the **old-CVE check** catches: signed-in users see a
+"Please check" list of CVEs published more than 21 days before the item that
+names them (dates from the CVE records), each with a link to the source and a
+"Looks right" button for the real ones (`cvecheck.py`).
+
 **What we run** (signed-in users; admins edit): the products your
 organisation uses, each with the words that identify it in the feeds (e.g.
 FortiGate = "FortiGate, FortiOS"). Words match whole words in product names
@@ -377,7 +387,7 @@ one (the keyring entry is `service heads-up purpose admin`).
 A small aiohttp app (`app.py`; grouping in `vulns.py`, alerts in
 `webhooks.py`, accounts in `users.py`, search in `search.py`, source health in
 `health.py`, backups in `backups.py`, the down alert in `watchdog.py`, charts and Radar in `charts.py`,
-exploit code in `exploits.py`, Microsoft in `msrc.py`, TrueNAS in `truenas.py`, Fortinet in `fortinet.py`, VMware advisories in `vmsa.py` (fixed-version checks in `vmware.py`), Node.js security releases in `nodejs.py`, what we run in `inventory.py`, VulnCheck in
+exploit code in `exploits.py`, Microsoft in `msrc.py`, TrueNAS in `truenas.py`, Fortinet in `fortinet.py`, VMware advisories in `vmsa.py` (fixed-version checks in `vmware.py`), Node.js security releases in `nodejs.py`, CVEs in free text and the old-CVE check in `cvetext.py` / `cvecheck.py`, what we run in `inventory.py`, VulnCheck in
 `vulncheck.py`, transaction helper in `dbutil.py`) with a static front end and SQLite
 state, run by a hardened systemd unit (`DynamicUser`, read-only system,
 secrets via `systemd-creds`). Run it locally without TLS:

@@ -28,6 +28,8 @@ from email.utils import parsedate_to_datetime
 
 from aiohttp import ClientTimeout
 
+import cvetext as CT
+
 FEED = "https://nodejs.org/en/feed/vulnerability.xml"
 SCHEDULE = "https://raw.githubusercontent.com/nodejs/Release/main/schedule.json"
 ITEM_DAYS = 365            # releases this recent are on the list
@@ -133,7 +135,7 @@ def parse(page, slug, link, feed_date=None):
         hit = majors(impact) or lines
         # the issue's own CVEs are the "(CVE-...)" before the severity; a CVE named in the title
         # ("Incomplete fix for CVE-2026-106072: ...") is an older issue, not one fixed here
-        own = CVE_RE.findall(m["cves"] or "") or CVE_RE.findall(head)
+        own = CVE_RE.findall(m["cves"] or "") or CT.own(head)
         issues.append({"title": m["title"].strip().rstrip(":"), "cves": list(dict.fromkeys(own)),
                        "severity": m["sev"].lower(), "lines": hit, "impact": impact[:300]})
     counts = {}

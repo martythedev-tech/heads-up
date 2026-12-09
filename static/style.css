@@ -251,6 +251,12 @@ h1 { font-size: 16px; margin: 0; letter-spacing: -0.01em; }
 .filter-bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .filter-bar button { height: 28px; font-size: 12.5px; }
 .filter-bar button.on { border-color: var(--accent); color: var(--accent); }
+.cve-checks { margin-top: 12px; border: 1px solid var(--line); border-left: 3px solid var(--med); border-radius: 6px; background: var(--panel); font-size: 13px; }
+.cve-checks .check-head { padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; border-bottom: 1px solid var(--line); }
+.cve-checks .check-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 8px 12px; }
+.cve-checks .check-row + .check-row { border-top: 1px solid var(--line); }
+.cve-checks .check-row button.ghost { height: 28px; font-size: 12.5px; }
+.cve-checks button.link { border: 0; padding: 0; height: auto; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .inv-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: start; }
 .inv-row .meta { font-size: 12px; color: var(--muted); }
 .inv-preview { font-size: 12.5px; margin: 6px 0 0; }

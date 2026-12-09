@@ -11,6 +11,9 @@ Records are read from cveawg.mitre.org, briefing and CISA CVEs first. CISA
 revisits its assessment as evidence changes, so an assessment is read again
 after a week; a record without one yet (CISA enriches new CVEs within days)
 after a day. Writes are batched: the server's disk is slow.
+
+The record's publish date is kept too: the old-CVE check (cvecheck.py) uses it.
+Records read before it was kept are read again ("" = the record has none).
 """
 import asyncio
 import json
@@ -32,6 +35,14 @@ KEYS = {"exploitation": "exploitation", "automatable": "automatable", "technical
 
 def migrate(db):
     db.executescript(SCHEMA)
+    if "published" not in {r[1] for r in db.execute("PRAGMA table_info(ssvc_cve)")}:
+        db.execute("ALTER TABLE ssvc_cve ADD COLUMN published TEXT")
+
+
+def published(record):
+    """A CVE record -> the date the CVE was published (YYYY-MM-DD), or ""."""
+    meta = (record or {}).get("cveMetadata") or {}
+    return str(meta.get("datePublished") or "")[:10]
 
 
 def parse(record):
@@ -57,14 +68,15 @@ def parse(record):
 
 def candidates(db, first, rest, limit=PER_RUN):
     """CVEs that need (re)reading: `first` (briefings, CISA) before `rest`, never-read before stale."""
-    looked = {r["cve"]: (r["ssvc"], r["looked"]) for r in db.execute("SELECT cve, ssvc, looked FROM ssvc_cve")}
+    looked = {r["cve"]: (r["ssvc"], r["looked"], r["published"])
+              for r in db.execute("SELECT cve, ssvc, looked, published FROM ssvc_cve")}
     t = time.time()
 
     def due(c):
         if c not in looked:
             return True
-        ssvc, at = looked[c]
-        return at < t - (RECHECK_HIT if ssvc else RECHECK_MISS)
+        ssvc, at, pub = looked[c]
+        return pub is None or at < t - (RECHECK_HIT if ssvc else RECHECK_MISS)
 
     out = []
     for group in (first, rest):
@@ -90,14 +102,14 @@ async def lookup(db, session, first, rest, limit=PER_RUN):
             failed += 1
             continue
         found = parse(record)
-        rows.append((cve, json.dumps(found) if found else None, time.time()))
+        rows.append((cve, json.dumps(found) if found else None, time.time(), published(record)))
         await asyncio.sleep(0.3)
     if rows:
         with batch(db):
-            db.executemany("INSERT OR REPLACE INTO ssvc_cve VALUES(?,?,?)", rows)
+            db.executemany("INSERT OR REPLACE INTO ssvc_cve(cve, ssvc, looked, published) VALUES(?,?,?,?)", rows)
     if todo and failed == len(todo):
         raise RuntimeError(f"the CVE record service didn't answer for any of {len(todo)} CVEs")
-    return sum(1 for _, s, _ in rows if s)
+    return sum(1 for _, s, _, _ in rows if s)
 
 
 def cve_info(db, cve_ids):
@@ -108,4 +120,15 @@ def cve_info(db, cve_ids):
         for r in db.execute(f"SELECT cve, ssvc FROM ssvc_cve WHERE ssvc IS NOT NULL AND cve IN ({','.join('?' * len(chunk))})",
                             chunk):
             out[r["cve"]] = json.loads(r["ssvc"])
+    return out
+
+
+def published_dates(db, cve_ids):
+    """CVE -> the date its record says it was published."""
+    out, ids = {}, list(cve_ids)
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        for r in db.execute(f"SELECT cve, published FROM ssvc_cve WHERE published > '' AND cve IN ({','.join('?' * len(chunk))})",
+                            chunk):
+            out[r["cve"]] = r["published"]
     return out

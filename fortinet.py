@@ -26,6 +26,7 @@ from email.utils import parsedate_to_datetime
 
 from aiohttp import ClientTimeout
 
+import cvetext as CT
 from dbutil import batch
 
 FEED = "https://filestore.fortinet.com/fortiguard/rss/ir.xml"
@@ -145,7 +146,7 @@ def parse_csaf(doc, feed_desc=""):
     """One CSAF document -> the fields we keep."""
     vulns = doc.get("vulnerabilities") or []
     products = product_names(doc.get("product_tree"))
-    cves = list(dict.fromkeys(v["cve"] for v in vulns if v.get("cve"))) or list(dict.fromkeys(CVE_RE.findall(text(feed_desc))))
+    cves = list(dict.fromkeys(v["cve"] for v in vulns if v.get("cve"))) or CT.own(text(feed_desc))
     scores = [s.get("cvss_v3", {}).get("baseScore") for v in vulns for s in v.get("scores", [])]
     scores = [s for s in scores if isinstance(s, (int, float))]
     notes = [n.get("text") or "" for v in vulns for n in v.get("notes", [])]
