@@ -105,8 +105,19 @@ def build(items, releases, inventory=None):
         for c in v["primary"]["cves"]:
             by_cve.setdefault(c["id"], v)
 
+    # A Zero Wire article's CVEs are every CVE in its text, and a later article can name an
+    # earlier one's ("CISA does list CVE-2026-109618 ... from the October php2shell release").
+    # The article that covered a CVE first keeps it; a later one that names it drops it, unless
+    # that would leave it none. Otherwise the newer article took the older one's CISA listing.
+    owned, own = set(), {}
+    for it in sorted((i for i in items if i["source"] == "zerowire"),
+                     key=lambda i: (i.get("published") or "9999", i.get("firstSeen") or 0)):
+        mine = [c for c in it["cves"] if c["id"] not in owned]
+        own[it["id"]] = {**it, "cves": mine} if mine and len(mine) < len(it["cves"]) else it
+        owned.update(c["id"] for c in it["cves"])
     for it in items:
         if it["source"] == "zerowire":
+            it = own[it["id"]]
             v = base(it)
             v["zw"] = it
             add(v)
