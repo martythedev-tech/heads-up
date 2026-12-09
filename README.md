@@ -53,6 +53,14 @@ wording check misses, the **old-CVE check** catches: signed-in users see a
 names them (dates from the CVE records), each with a link to the source and a
 "Looks right" button for the real ones (`cvecheck.py`).
 
+**Where it comes from**: click a source card to show only what that source
+reports (each card shows how many open items it has; "site ↗" opens the
+source itself). An item's page has a "Where this comes from" box: for each CVE,
+the pages that name it (Cloudflare briefing, CISA's list, vendor advisories,
+Ubuntu notices) and who says it's exploited (CISA, VulnCheck, Microsoft,
+Fortinet, Broadcom, CISA's SSVC rating), each linked. It's left out when a
+single page names every CVE and nobody reports attacks.
+
 **What we run** (signed-in users; admins edit): the products your
 organisation uses, each with the words that identify it in the feeds (e.g.
 FortiGate = "FortiGate, FortiOS"). Words match whole words in product names

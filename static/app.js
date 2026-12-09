@@ -32,6 +32,7 @@ let query = "";
 let openId = null;
 const shown = { act: 25, soon: 25, aware: 12, done: 25 };
 let showDone = false;
+let srcFilter = null;   // a SOURCES key: only items that source reports
 let oursOnly = (() => { try { return localStorage.getItem("hu.oursOnly") === "1"; } catch { return false; } })();
 
 const prevVisit = (() => { try { return Number(localStorage.getItem("hu.lastVisit")) || 0; } catch { return 0; } })();
@@ -83,6 +84,20 @@ function kevShort(it) {
 
 // --- one entry per vulnerability ----------------------------------------------------
 
+// Which source cards an item belongs to: the same signals as its "Reported by" badges.
+const FROM = {
+  cf: (v) => !!v.zw,
+  cisa: (v) => v.cveList.some((c) => c.kev),
+  ubu: (v) => v.usns.length > 0 || v.ubuntu.fixed.length > 0 || v.ubuntu.pending.length > 0,
+  vc: (v) => v.cveList.some((c) => c.vulncheck),
+  ms: (v) => !!v.microsoft,
+  tn: (v) => !!v.truenas,
+  fn: (v) => !!v.fortinet,
+  vm: (v) => !!v.vmsa,
+  nj: (v) => !!v.nodejs,
+  ex: (v) => !!v.exploit,
+};
+
 function buildVulns() {
   // Grouping happens on the server (vulns.py) so the page and the webhooks agree.
   const byId = new Map(data.items.map((i) => [i.id, i]));
@@ -109,6 +124,7 @@ function buildVulns() {
 
 function matches(v) {
   // A search looks everywhere: "Only what we run" applies to browsing, not to it.
+  if (srcFilter && !FROM[srcFilter](v)) return false;
   if (!query) return !(oursOnly && data.inventoryCount && !(v.ours || []).length);
   const hay = [v.title, v.desc, v.id, v.ms.length ? "microsoft ms" : "",
     ...v.items.flatMap((i) => [i.title, i.headline, i.tags.join(" "), i.extra?.packages?.join(" ")]),
@@ -249,9 +265,13 @@ function renderSources() {
     const failing = st.some((x) => x.error && (!x.ok_at || x.err_at > x.ok_at));
     const cls = failing ? "bad" : ok && data.now - ok < s.stale ? "ok" : ok ? "warn" : "";
     const text = failing ? "Last check failed, showing older data" : ok ? `Checked ${ago(ok)}` : "Not checked yet";
-    return `<div class="src-card"><a class="badge ${key}" href="${s.url}" target="_blank" rel="noopener">${s.name}</a>
+    const n = vulns.filter((v) => !v.done && FROM[key](v)).length;
+    return `<div class="src-card ${srcFilter === key ? "on" : ""}" data-src-filter="${key}" role="button" tabindex="0"
+        title="${srcFilter === key ? "Show everything again" : `Show only what ${esc(s.name)} reports`}">
+      <span class="badge ${key}">${s.name}</span>
       <div class="what">${s.what.replace("{products}", esc((data.fortinetProducts || []).join(", ").replace("FortiOS", "FortiGate/FortiOS")))}</div>
-      <div class="fresh"><span class="dot ${cls}"></span>${text}</div></div>`;
+      <div class="fresh"><span class="dot ${cls}"></span>${text} · ${n} open
+        <a href="${s.url}" target="_blank" rel="noopener" title="${esc(s.name)}'s own site">site ↗</a></div></div>`;
   }).join("");
 }
 
@@ -264,11 +284,13 @@ function renderSummary(byGroup) {
 
 function renderFilter() {
   const bar = $("#filter-bar");
-  bar.hidden = !data.inventoryCount;
+  bar.hidden = !data.inventoryCount && !srcFilter;
   if (bar.hidden) return;
   const n = vulns.filter((v) => (v.ours || []).length && !v.done).length;
-  bar.innerHTML = `<button class="ghost ${oursOnly ? "on" : ""}" data-ours-only>${oursOnly ? "✓ " : ""}Only what we run</button>
-    <span>${n} open item${n === 1 ? "" : "s"} affect${n === 1 ? "s" : ""} products on your list (marked <span class="ours">WE RUN</span>).</span>`;
+  const ours = data.inventoryCount ? `<button class="ghost ${oursOnly ? "on" : ""}" data-ours-only>${oursOnly ? "✓ " : ""}Only what we run</button>
+    <span>${n} open item${n === 1 ? "" : "s"} affect${n === 1 ? "s" : ""} products on your list (marked <span class="ours">WE RUN</span>).</span>` : "";
+  const src = srcFilter ? `<button class="ghost on" data-src-filter="${srcFilter}" title="Show everything again">✓ Only ${esc(SOURCES[srcFilter].name)} ✕</button>` : "";
+  bar.innerHTML = src + ours;
 }
 
 // CVEs much older than the item that names them (cvecheck.py): often one it only referred to.
@@ -598,6 +620,66 @@ function scoresBox(v) {
     <table class="cves"><thead><tr><th>CVE</th><th>Severity<small>0–10, from NVD, or the vendor where named</small></th><th>Exploit chance<small>next 30 days, trend over the last month, from FIRST</small></th><th>Exploited<small>from CISA</small></th><th>CISA rating<small>SSVC: attacks seen, automatable, impact</small></th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+// Where each CVE comes from: the items and vendor pages that name it, and who says it's exploited.
+const ITEM_LABEL = {
+  zerowire: () => "Cloudflare briefing", kev: () => "CISA's exploited list", vulncheck: () => "VulnCheck KEV",
+  ubuntu: (i) => i.headline || "Ubuntu notice", msrc: () => "Microsoft", truenas: () => "TrueNAS",
+  fortinet: (i) => `Fortinet ${i.extra?.id || "advisory"}`, vmsa: (i) => i.extra?.id || "VMware advisory",
+  nodejs: (i) => `Node.js release, ${day(i.published)}`,
+};
+
+function link(href, text, title) {
+  return `<a href="${esc(href)}" target="_blank" rel="noopener"${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</a>`;
+}
+
+function namedIn(v, c) {
+  const out = new Map();  // link -> html, so a page named twice shows once
+  for (const i of v.items) {
+    // CISA's entries link to NVD; the catalog itself is the source
+    const href = i.source === "kev" ? `https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${c.id}` : i.link;
+    if (!href || !i.cves.some((x) => x.id === c.id) || out.has(href)) continue;
+    out.set(href, link(href, (ITEM_LABEL[i.source] || (() => i.source))(i), i.title));
+  }
+  const pages = [
+    c.msrc && [`https://msrc.microsoft.com/update-guide/vulnerability/${c.id}`, `Microsoft ${c.msrc.releaseLabel}`],
+    c.fortinet && [c.fortinet.link, `Fortinet ${c.fortinet.id}`],
+    c.vmsa && [c.vmsa.link, c.vmsa.id],
+    c.nodejs && [c.nodejs.link, `Node.js release, ${day(c.nodejs.published)}`],
+    c.truenas && [c.truenas.link, "TrueNAS"],
+  ];
+  for (const p of pages) if (p && p[0] && !out.has(p[0])) out.set(p[0], link(p[0], p[1]));
+  return [...out.values()];
+}
+
+function exploitedPer(c) {
+  const out = [];
+  if (c.kev) out.push(link(`https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${c.id}`, `CISA, ${day(c.kev.added)}`));
+  if (c.vulncheck) out.push(link(`https://vulncheck.com/browse/cve/${c.id}`, `VulnCheck, ${day(c.vulncheck.added)}`));
+  if (c.msrc?.exploited) out.push(link(`https://msrc.microsoft.com/update-guide/vulnerability/${c.id}`, "Microsoft"));
+  if (c.fortinet?.exploited) out.push(link(c.fortinet.link, "Fortinet"));
+  if (c.vmsa?.exploited) out.push(link(c.vmsa.link, "Broadcom"));
+  if (c.ssvc?.exploitation === "active" && !c.kev) out.push(link(`https://www.cve.org/CVERecord?id=${c.id}`, "CISA's rating (attacks seen)"));
+  return out;
+}
+
+function originBox(v) {
+  if (!v.cveList.length) return "";
+  const list = v.cveList.slice(0, 12);
+  const mentioned = v.zw?.extra?.mentioned || [];
+  const info = list.map((c) => ({ c, ex: exploitedPer(c), named: namedIn(v, c) }));
+  // One page naming every CVE and nobody reporting attacks: the source's own box says it all.
+  if (!mentioned.length && info.every((x) => !x.ex.length && x.named.length <= 1)) return "";
+  const rows = info.map(({ c, ex, named }) => {
+    return `<tr><td><a class="mono" href="https://www.cve.org/CVERecord?id=${esc(c.id)}" target="_blank" rel="noopener" title="The CVE record">${esc(c.id)}</a>
+        ${c.published ? `<div class="muted small">published ${esc(day(c.published))}</div>` : ""}</td>
+      <td>${named.join(" · ") || `<span class="muted">–</span>`}</td>
+      <td>${ex.length ? `<span class="v crit">${ex.join(" · ")}</span>` : `<span class="muted">not reported</span>`}</td></tr>`;
+  }).join("");
+  return `<div class="box origin"><h4>Where this comes from${v.cveList.length > list.length ? ` <span class="muted small">(first ${list.length} of ${v.cveList.length} CVEs)</span>` : ""}</h4>
+    <table class="cves"><thead><tr><th>CVE</th><th>Named in<small>the pages that list it</small></th><th>Exploited, per<small>who says attackers use it</small></th></tr></thead><tbody>${rows}</tbody></table>
+    ${mentioned.length ? `<p class="muted small">The Cloudflare briefing also refers to ${mentioned.map(esc).join(", ")}: older CVEs with their own entries, so their exploited flags aren't counted here.</p>` : ""}</div>`;
+}
+
 function triageBox(v) {
   const cur = v.triage?.state || "untriaged";
   const disabled = data.user ? "" : "disabled";
@@ -622,7 +704,7 @@ function renderDrawer(id, keepScroll) {
       <h3>${esc(v.title)}</h3>
       <p class="d-why">${v.why}</p>
     </div>
-    <div class="d-body">${triageBox(v)}${cfBox(v)}${cisaBox(v)}${vcBox(v)}${msBox(v)}${fnBox(v)}${vmBox(v)}${njBox(v)}${tnBox(v)}${exploitBox(v)}${ubuBox(v)}${scoresBox(v)}</div>`;
+    <div class="d-body">${triageBox(v)}${originBox(v)}${cfBox(v)}${cisaBox(v)}${vcBox(v)}${msBox(v)}${fnBox(v)}${vmBox(v)}${njBox(v)}${tnBox(v)}${exploitBox(v)}${ubuBox(v)}${scoresBox(v)}</div>`;
   drawer.hidden = false;
   $("#scrim").hidden = false;
   if (keepScroll) drawer.scrollTop = scroll;
@@ -1297,6 +1379,11 @@ document.addEventListener("click", (e) => {
     try { localStorage.setItem("hu.oursOnly", oursOnly ? "1" : "0"); } catch {}
     return render();
   }
+  const sf = e.target.closest("[data-src-filter]");
+  if (sf && !e.target.closest("a")) {
+    srcFilter = srcFilter === sf.dataset.srcFilter ? null : sf.dataset.srcFilter;
+    return render();
+  }
   const ok = e.target.closest("[data-check-ok]");
   if (ok) {
     ok.disabled = true;
@@ -1314,6 +1401,8 @@ document.addEventListener("click", (e) => {
 $("#scrim").onclick = closeDrawer;
 $("#q").addEventListener("input", (e) => { query = e.target.value.trim().toLowerCase(); searchStored(); render(); });
 document.addEventListener("keydown", (e) => {
+  const card = e.target.closest?.(".src-card[data-src-filter]");
+  if (card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); card.click(); return; }
   if (e.key === "Escape" && (openId || hooksOpen || accountOpen || invOpen) && !$("#login").open) closeDrawer();
   if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) { e.preventDefault(); $("#q").focus(); }
 });
