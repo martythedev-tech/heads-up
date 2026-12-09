@@ -22,6 +22,7 @@ function showTab(name) {
   $("#summary").hidden = name !== "list";
   $("#groups").hidden = name !== "list";
   $("#charts").hidden = name !== "charts";
+  document.body.classList.toggle("tab-charts", name === "charts");  // sources + "Only what we run" are list controls
   if (name === "charts") loadCharts();
 }
 
@@ -63,6 +64,8 @@ function niceMax(v) {
 }
 
 // Horizontal ranked bars: one series, one colour; value at the bar end.
+const clip = (t, n = 28) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+
 function hbars(rows, { label, value, tip, fmtValue = fmt, width = 560 }) {
   if (!rows.length) return `<p class="muted">No data yet.</p>`;
   const rowH = 26, labelW = 210, valueW = 56, top = 4;
@@ -74,7 +77,7 @@ function hbars(rows, { label, value, tip, fmtValue = fmt, width = 560 }) {
     const w = Math.max(2, (value(r) / max) * plotW);
     return `<g class="hit" data-tip="${esc(tip(r))}">
       <rect x="0" y="${y}" width="${width}" height="${rowH}" fill="transparent"/>
-      <text x="${labelW - 10}" y="${y + rowH / 2 + 4}" text-anchor="end" class="lbl">${esc(label(r))}</text>
+      <text x="${labelW - 10}" y="${y + rowH / 2 + 4}" text-anchor="end" class="lbl">${esc(clip(String(label(r))))}</text>
       <rect x="${labelW}" y="${y + 7}" width="${w}" height="${rowH - 14}" rx="3" class="bar s1"/>
       <text x="${labelW + w + 6}" y="${y + rowH / 2 + 4}" class="val">${esc(fmtValue(value(r)))}</text></g>`;
   }).join("");
@@ -85,8 +88,12 @@ function hbars(rows, { label, value, tip, fmtValue = fmt, width = 560 }) {
 
 function progressTiles(p) {
   const tile = (n, t, d, cls = "") => `<div class="stat ${cls}"><div class="n">${n}</div><div class="t">${t}</div><div class="d">${d}</div></div>`;
+  const ours = typeof data !== "undefined" && data.inventoryCount && p.untriagedUrgentOurs != null;
+  const waiting = ours
+    ? tile(p.untriagedUrgentOurs, "Waiting for a look", `Urgent items for what we run, not checked yet · ${fmt(p.untriagedUrgent)} for all products`, p.untriagedUrgentOurs ? "warn" : "")
+    : tile(p.untriagedUrgent, "Waiting for a look", "Act now and Patch soon items nobody has checked", p.untriagedUrgent ? "warn" : "");
   return `<div class="stats">
-    ${tile(p.untriagedUrgent, "Waiting for a look", "Act now and Patch soon items nobody has checked", p.untriagedUrgent ? "warn" : "")}
+    ${waiting}
     ${tile(p.investigating, "Investigating", "Someone is on it")}
     ${tile(p.patched, "Patched", "Fixed on our side", "good")}
     ${tile(p.notAffected, "Not affected", "Checked; we don't run it")}
@@ -252,20 +259,22 @@ function risingTable() {
   if (!rows.length) return `<p class="muted">Nothing is rising right now (history fills in over the first hour).</p>`;
   return `<table class="data rising"><thead><tr><th>Vulnerability</th><th>Month ago</th><th>Now</th><th>Trend</th></tr></thead><tbody>${rows.map(({ v }) => {
     const top = v.cveList.reduce((a, c) => (c.epss != null && (!a || c.epss > a.epss) ? c : a), null);
-    return `<tr class="click" data-open="${esc(v.id)}"><td>${esc(v.title)}</td><td>${(v.epssWas * 100).toFixed(1)}%</td><td><b>${(v.epss * 100).toFixed(1)}%</b></td><td>${sparkline(top?.epssSeries)}</td></tr>`;
+    return `<tr class="click" data-open="${esc(v.id)}"><td><span class="clamp2" title="${esc(v.title)}">${esc(v.title)}</span></td><td>${(v.epssWas * 100).toFixed(1)}%</td><td><b>${(v.epss * 100).toFixed(1)}%</b></td><td>${sparkline(top?.epssSeries)}</td></tr>`;
   }).join("")}</tbody></table>`;
 }
 
-function exploitBars() {
+function exploitTiles() {
   const open = (typeof vulns !== "undefined" ? vulns : []).filter((v) => !v.done && !v.usnPrimary);
   const count = (k) => open.filter((v) => v.exploit === k).length;
-  const rows = [
-    { name: "Metasploit module", value: count("metasploit"), k: "metasploit" },
-    { name: "Exploit-DB entry", value: count("exploitdb"), k: "exploitdb" },
-    { name: "GitHub proof of concept", value: count("poc"), k: "poc" },
-    { name: "None known", value: open.filter((v) => !v.exploit).length, k: "none" },
-  ];
-  return hbars(rows, { label: (r) => r.name, value: (r) => r.value, tip: (r) => `${r.name}: ${r.value} of ${open.length} open vulnerabilities` });
+  const none = open.filter((v) => !v.exploit).length;
+  const tile = (n, t, d) => `<div class="stat"><div class="n">${fmt(n)}</div><div class="t">${t}</div><div class="d">${d}</div></div>`;
+  return `<h2 class="sec">Public exploit code <span class="muted small">open vulnerabilities, strongest signal each</span></h2>
+    <div class="stats four">
+      ${tile(count("metasploit"), "Metasploit module", "Ready-made attack tool")}
+      ${tile(count("exploitdb"), "Exploit-DB entry", "Published exploit")}
+      ${tile(count("poc"), "GitHub proof of concept", "Code that shows the flaw")}
+      ${tile(none, "None known", `of ${fmt(open.length)} open vulnerabilities`)}
+    </div>`;
 }
 
 // --- outages -----------------------------------------------------------------------
@@ -298,8 +307,12 @@ function outageCards(d) {
     tip: (r, c) => `${c.n}: ${r.value} outage${r.value === 1 ? "" : "s"} in 30 days${r.ongoing ? `, ${r.ongoing} ongoing` : ""}`,
   }) : `<p class="muted">No outages reported in the last 30 days.</p>`;
   const place = (o) => [...new Set(o.places.map((x) => x.name || x.iso))].join(", ") || o.asns.map((a) => a.name).join(", ") || "–";
+  const asnLine = (o) => {  // the networks, unless they are already the bold name
+    const names = o.asns.slice(0, 3).map((a) => a.name).join(", ");
+    return names && names !== place(o) ? `<div class="small muted">${esc(names)}</div>` : "";
+  };
   const table = outages.length ? `<table class="data"><thead><tr><th>Started</th><th>Where</th><th>Cause</th><th>How long</th><th></th></tr></thead><tbody>${outages.slice(0, 40).map((o) => `<tr>
-      <td>${esc(when(o.start))}</td><td><b>${esc(place(o))}</b>${o.asns.length ? `<div class="small muted">${esc(o.asns.slice(0, 3).map((a) => a.name).join(", "))}</div>` : ""}<div class="small muted">${esc(o.description || "")}</div></td>
+      <td>${esc(when(o.start))}</td><td><b>${esc(place(o))}</b>${asnLine(o)}<div class="small muted">${esc(o.description || "")}</div></td>
       <td>${esc(cause(o.cause))}${o.type ? `<div class="small muted">${esc(nice(o.type))}</div>` : ""}</td><td>${duration(o.start, o.end)}</td>
       <td>${o.url ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">Details ↗</a>` : ""}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">None.</p>`;
   const anomTable = anomalies.length ? `<table class="data"><thead><tr><th>Started</th><th>Network or place</th><th>Status</th><th>How long</th></tr></thead><tbody>${anomalies.slice(0, 30).map((a) => `<tr>
@@ -313,7 +326,8 @@ function outageCards(d) {
 
 // --- routing (BGP) -----------------------------------------------------------------
 
-const netName = (n) => (n ? `${esc(n.name || "Unknown network")} <span class="muted">AS${esc(n.asn)}${n.cc ? ` · ${esc(n.cc)}` : ""}</span>` : "–");
+const country = (cc) => (!cc || cc === "ZZ" ? "" : cc);  // ZZ = Cloudflare doesn't know
+const netName = (n) => (n ? `${esc(n.name || "Unknown network")} <span class="muted">AS${esc(n.asn)}${country(n.cc) ? ` · ${esc(n.cc)}` : ""}</span>` : "–");
 const confText = (c) => (c >= 12 ? "Very high" : c >= 10 ? "High" : c >= 8 ? "Medium" : "Low");
 function stateCell(e) {
   if (e.kind === "leak") {  // Cloudflare rarely marks leaks finished: judge by when it was last seen
@@ -335,7 +349,7 @@ function leakTable(rows, limit = 25) {
   if (!rows.length) return `<p class="muted">None in the last 7 days.</p>`;
   return `<div class="tbl-scroll"><table class="data"><thead><tr><th>Started</th><th>Network that leaked</th><th>Path</th><th>Routes</th><th>Status</th></tr></thead><tbody>${rows.slice(0, limit).map((e) => `<tr>
     <td>${esc(when(e.start))}</td><td>${netName(e.leaker)}</td>
-    <td class="small">${e.path.map((n) => `<span title="${esc(n.name || "")}">AS${esc(n.asn)}</span>`).join(" → ")}<div class="muted">${esc(e.countries.join(", "))}</div></td>
+    <td class="small">${e.path.map((n) => `<span title="${esc(n.name || "")}">AS${esc(n.asn)}</span>`).join(" → ")}<div class="muted">${esc(e.countries.map((c) => (c === "ZZ" ? "unknown" : c)).join(", "))}</div></td>
     <td>${fmt(e.routes)}</td><td>${stateCell(e)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -419,17 +433,35 @@ function renderCharts() {
       <div class="stat"><div class="n">${fmt(c.vulncheck.earlierThanCisa)}</div><div class="t">Listed before CISA</div><div class="d">VulnCheck knew first</div></div>
       <div class="stat"><div class="n">${c.vulncheck.medianLeadDays == null ? "–" : `${c.vulncheck.medianLeadDays} d`}</div><div class="t">Typical head start</div><div class="d">Median days ahead of CISA</div></div>
     </div>` : ""}
-    <div class="charts-grid">
-      ${card("c-rising", "Exploit chance rising fastest", "Open vulnerabilities whose exploit chance went up most in the last month (FIRST EPSS)",
-        risingTable(), null)}
-      ${card("c-exploits", "Open vulnerabilities with public exploit code", "Strongest signal per vulnerability",
-        exploitBars(), null)}
-    </div>
+    ${exploitTiles()}
+    ${card("c-rising", "Exploit chance rising fastest", "Open vulnerabilities whose exploit chance went up most in the last month (FIRST EPSS)",
+      risingTable(), null)}
     ${patchTuesdaySection(c.patchTuesday)}
     ${radarSection(c.radar)}
     <p class="muted small charts-foot">Sources: CISA Known Exploited Vulnerabilities, FIRST EPSS, NVD, Cloudflare Radar (attack data, CC BY-NC 4.0). Map outlines: Natural Earth.</p>`;
   const setup = $("#radar-setup");
   if (setup) setup.onclick = () => openAccount();
+  shortenTables();
+}
+
+// Long tables show their first rows and a "Show all" button, so the page scrolls
+// as one (inner scroll boxes caught the mouse wheel). Remembered per card.
+const SHORT_ROWS = 10;
+const expandedCards = new Set();
+function shortenTables() {
+  for (const box of document.querySelectorAll("#charts .tbl-scroll")) {
+    const rows = box.querySelectorAll("tbody tr");
+    const id = box.closest(".chart-card")?.id;
+    if (!id) continue;
+    if (rows.length <= SHORT_ROWS + 2) continue;   // not worth a button for 1-2 rows
+    const open = expandedCards.has(id);
+    rows.forEach((r, i) => { r.hidden = !open && i >= SHORT_ROWS; });
+    const b = document.createElement("button");
+    b.className = "ghost show-all";
+    b.dataset.showAll = id;
+    b.textContent = open ? "Show fewer" : `Show all ${rows.length}`;
+    box.after(b);
+  }
 }
 
 // tooltip + interactions
@@ -456,6 +488,19 @@ document.addEventListener("click", (e) => {
     const t = cardEl.querySelector(".tbl"), p = cardEl.querySelector(".plot");
     t.hidden = !t.hidden; p.hidden = !t.hidden;
     tbl.textContent = t.hidden ? "Table" : "Chart";
+    return;
+  }
+  const more = e.target.closest("[data-show-all]");
+  if (more) {
+    const id = more.dataset.showAll;
+    if (expandedCards.has(id)) expandedCards.delete(id); else expandedCards.add(id);
+    const cardEl = document.getElementById(id);
+    cardEl.querySelectorAll(".show-all").forEach((x) => x.remove());
+    const top = cardEl.getBoundingClientRect().top;
+    const box = cardEl.querySelector(".tbl-scroll");
+    box.querySelectorAll("tbody tr").forEach((r) => { r.hidden = false; });
+    shortenTables();
+    if (top < 0) cardEl.scrollIntoView({ block: "start" });  // "Show fewer" from far down: don't strand the reader
     return;
   }
   const m = e.target.closest("[data-map]");

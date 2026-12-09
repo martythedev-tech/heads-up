@@ -96,6 +96,7 @@ def build(db, vulns, items):
         "investigating": current["investigating"], "patched": current["patched"],
         "notAffected": current["not_affected"],
         "untriagedUrgent": sum(1 for v in open_vulns if v["group"] in ("act", "soon") and not v.get("triage")),
+        "untriagedUrgentOurs": sum(1 for v in open_vulns if v["group"] in ("act", "soon") and not v.get("triage") and v.get("ours")),
         "medianDaysToClose": round(durations[len(durations) // 2] / 86400, 1) if durations else None,
         "closedCount": len(durations),
     }

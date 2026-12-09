@@ -116,7 +116,8 @@ scored an advisory for your Fortinet products 9 or more in the last 45 days.
 
 ### Charts tab
 
-- **Right now**: items waiting for a look, statuses, typical time to close;
+- **Right now**: items waiting for a look (for what you run, with the total
+  for all products beside it), statuses, typical time to close;
   severity against exploit chance; exploit chance rising fastest; open items
   with public exploit code
 - **CISA trends**: newly exploited per month, most exploited vendors, most
@@ -130,6 +131,9 @@ scored an advisory for your Fortinet products 9 or more in the last 45 days.
   drops (7 days), and route hijacks and leaks (7 days). Admins can name up to
   five networks (AS numbers) to watch; hijacks or leaks involving them are
   listed separately and can trigger a webhook
+
+Long tables show their first 10 rows with a **Show all** button. The source
+row and "Only what we run" belong to the list, so the Charts tab hides them.
 
 Anyone who can reach the page can read it. Signed-in users mark items
 **Investigating**, **Not affected** or **Patched** with a note; every change is

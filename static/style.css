@@ -499,7 +499,11 @@ table.data tr.click:hover td { background: var(--panel-2); }
 .pill { display: inline-flex; height: 20px; align-items: center; padding: 0 7px; border-radius: 4px; font-size: 11.5px; font-weight: 600; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
 .pill.crit { background: var(--crit-bg); color: var(--crit); }
 .pill.high { background: var(--high-bg); color: var(--high); }
-.tbl-scroll { max-height: 420px; overflow-y: auto; }
+.tbl-scroll { overflow-x: auto; }
+.show-all { margin-top: 8px; }
+.stats.four { grid-template-columns: repeat(4, 1fr); }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+body.tab-charts #sources, body.tab-charts #filter-bar { display: none; }
 #c-pt-first, #c-outmap { grid-column: 1 / -1; }
 
 /* vulncheck */
