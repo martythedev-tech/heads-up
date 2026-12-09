@@ -9,7 +9,8 @@ import nodejs as N  # noqa: E402
 import search as SR  # noqa: E402
 
 PAGES = {n: (helpers.FIXTURES / f"nodejs-{n}.html").read_text()
-         for n in ("november-2026", "october-2026", "june-2026", "december-2025", "march-2026", "hashdos", "upcoming")}
+         for n in ("december-2026", "november-2026", "october-2026", "june-2026", "december-2025", "march-2026",
+                   "hashdos", "upcoming")}
 FEED = (helpers.FIXTURES / "nodejs-feed.xml").read_text()
 SCHEDULE = json.loads((helpers.FIXTURES / "nodejs-schedule.json").read_text())
 BASE = "https://nodejs.org/en/blog/vulnerability/"
@@ -51,6 +52,50 @@ def test_parse_older_layouts():
     assert next(i for i in m["issues"] if "CVE-2026-21712" in i["cves"])["lines"] == [24, 25]
     # the same CVE twice in one heading is listed once
     assert all(len(i["cves"]) == len(set(i["cves"])) for i in m["issues"])
+
+
+def test_a_cve_named_in_a_heading_is_not_fixed_there():
+    # "Incomplete fix for CVE-2026-106072: ... (CVE-2026-143943) - (high)": the release fixes 143943;
+    # 106072 is October's. Counting it made "21 security fixes" (17 issues) and pulled in Fortinet's
+    # October Node2Shell statement, which lists 106072.
+    d = rel("december-2026")
+    assert d["published"] == "2026-12-09" and d["counts"] == {"high": 4, "medium": 12, "low": 1}
+    assert len(d["cves"]) == 17 and N.title_of(d) == "Node.js security release: 17 security fixes for 26.x, 24.x, 22.x"
+    assert not {"CVE-2026-106072", "CVE-2026-123871", "CVE-2026-123872", "CVE-2026-58040"} & set(d["cves"])
+    assert next(i for i in d["issues"] if i["title"].startswith("Incomplete fix for CVE-2026-106072"))["cves"] == ["CVE-2026-143943"]
+    # "(incomplete CVE-2026-21636 fix) (CVE-2026-48936)" and "CVE-2024-36137 Patch Bypass ... (CVE-2026-21716)"
+    assert len(rel("june-2026")["cves"]) == 12 and len(rel("march-2026")["cves"]) == 9
+    # a heading that reuses the old CVE as its own keeps it
+    m = rel("march-2026")
+    assert next(i for i in m["issues"] if i["title"].startswith("Incomplete fix for CVE-2026-21637"))["cves"] == ["CVE-2026-21637"]
+
+
+def test_a_parser_change_reads_stored_releases_again():
+    db = fresh()
+    real_time = N.time.time
+    N.time.time = lambda: at((2026, 12, 9, 12))
+    try:
+        site = FakeSite(extra={"december-2026-security-releases": PAGES["december-2026"]})
+        asyncio.run(N.refresh(db, site))
+        pages = [u for u in site.asked if u.startswith(BASE)]
+        assert len(pages) == len(set(pages)), "a page just read is not read again"
+        # stored by the old parser: 21 CVEs, and an old parser version
+        old = rel("december-2026")
+        old["cves"] = old["cves"] + ["CVE-2026-106072", "CVE-2026-123871", "CVE-2026-123872", "CVE-2026-58040"]
+        N.save(db, old)
+        db.execute("DELETE FROM meta WHERE key='nodejs_parser'")
+        N.time.time = lambda: at((2026, 12, 9, 13))
+        site2 = FakeSite(extra={"december-2026-security-releases": PAGES["december-2026"]})
+        asyncio.run(N.refresh(db, site2))
+        assert BASE + "march-2026-security-releases" in site2.asked     # past the 30-day recheck, read anyway
+        cves = json.loads(db.execute("SELECT cves FROM nodejs WHERE slug='december-2026-security-releases'").fetchone()[0])
+        assert len(cves) == 17 and "CVE-2026-106072" not in cves
+        # once per version
+        site3 = FakeSite(extra={"december-2026-security-releases": PAGES["december-2026"]})
+        asyncio.run(N.refresh(db, site3))
+        assert site3.asked == [N.FEED]
+    finally:
+        N.time.time = real_time
 
 
 def test_other_posts_are_not_releases():

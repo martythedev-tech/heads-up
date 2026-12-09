@@ -34,6 +34,7 @@ ITEM_DAYS = 365            # releases this recent are on the list
 RECHECK_DAYS = 30          # releases this recent are read again once a day (pages get updates)
 RECHECK_EVERY = 86400
 SCHEDULE_EVERY = 86400
+PARSER = 2                 # bump when parse() changes what it reads: every stored release is read again once
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS nodejs (
@@ -130,7 +131,10 @@ def parse(page, slug, link, feed_date=None):
         im = re.search(r"(?:Impact:\s*)(.+?)(?:\s*Thank you|$)|(This vulnerability affects.+?)(?:\s*Thank you|$)", text)
         impact = (im[1] or im[2]).strip() if im else ""
         hit = majors(impact) or lines
-        issues.append({"title": m["title"].strip().rstrip(":"), "cves": list(dict.fromkeys(CVE_RE.findall(head))),
+        # the issue's own CVEs are the "(CVE-...)" before the severity; a CVE named in the title
+        # ("Incomplete fix for CVE-2026-106072: ...") is an older issue, not one fixed here
+        own = CVE_RE.findall(m["cves"] or "") or CVE_RE.findall(head)
+        issues.append({"title": m["title"].strip().rstrip(":"), "cves": list(dict.fromkeys(own)),
                        "severity": m["sev"].lower(), "lines": hit, "impact": impact[:300]})
     counts = {}
     for x in issues:
@@ -197,13 +201,16 @@ async def refresh(db, session, log=print):
     feed = parse_feed(await _get(session, FEED))
     if not feed:
         raise RuntimeError("Node.js: the vulnerability feed has no entries")
+    read = set()
     for slug, link, day in plan(db, feed):
+        read.add(slug)
         page = await _get(session, link)
         row = parse(page, slug, link, day)
         if row:
             save(db, row)
         db.execute("INSERT OR REPLACE INTO nodejs_probe VALUES(?,?,?,?)",
                    (slug, "release" if row else "other", day, time.time()))
+    await reparse(db, session, log, skip=read)
     got = db.execute("SELECT value FROM meta WHERE key='nodejs_schedule_at'").fetchone()
     if not got or float(got[0]) < time.time() - SCHEDULE_EVERY:
         try:
@@ -214,6 +221,28 @@ async def refresh(db, session, log=print):
         except Exception as e:   # the schedule only refines version checks; the releases matter more
             log(f"nodejs: release schedule not read ({e})")
     return db.execute("SELECT COUNT(*) FROM nodejs").fetchone()[0]
+
+
+async def reparse(db, session, log=print, skip=()):
+    """Once per PARSER version: read every stored release page again, so a parser fix also
+    corrects releases past the daily recheck window. Retried next run if a page fails."""
+    got = db.execute("SELECT value FROM meta WHERE key='nodejs_parser'").fetchone()
+    if got and int(got[0]) >= PARSER:
+        return
+    failed = 0
+    for r in db.execute("SELECT slug, link, published FROM nodejs WHERE status='released'").fetchall():
+        if r["slug"] in skip:
+            continue
+        try:
+            row = parse(await _get(session, r["link"]), r["slug"], r["link"], r["published"])
+        except Exception as e:
+            failed += 1
+            log(f"nodejs: {r['slug']} not read again ({e})")
+            continue
+        if row:
+            save(db, row)
+    if not failed:
+        db.execute("INSERT OR REPLACE INTO meta VALUES('nodejs_parser', ?)", (str(PARSER),))
 
 
 # --- what the rest of Heads Up uses ------------------------------------------------------
