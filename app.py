@@ -49,7 +49,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.25.1"
+VERSION = "0.25.2"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -428,16 +428,21 @@ class Fetcher:
 
     async def ubuntu(self):
         since = datetime.now(timezone.utc) - timedelta(days=USN_WINDOW_DAYS)
-        notices, offset = [], 0
+        notices, offset, complete = [], 0, False
         while offset < 600:  # the API returns at most 20 per page
             page = await self.get(USN_JSON, params={"limit": 20, "offset": offset,
                                                      "order": "newest"}, as_json=True)
             page_items = page.get("notices") or []
             notices += page_items
-            if not page_items or (page_items[-1].get("published") or "")[:10] < since.date().isoformat():
+            if not page_items:
+                break   # an empty page before the window's end: a hiccup, not the end
+            if (page_items[-1].get("published") or "")[:10] < since.date().isoformat():
+                complete = True
                 break
             offset += 20
             await asyncio.sleep(1)
+        if not notices:
+            raise RuntimeError("Ubuntu returned no notices")
         with batch(self.db):
             ids = []
             for n in notices:
@@ -463,7 +468,10 @@ class Fetcher:
                                                   for p in ps if p.get("name")})[:12],
                               "instructions": strip_tags(n.get("instructions") or "")[:400]},
                 })
-            retire_missing(self.db, "ubuntu", ids)
+            # Only a full walk back to the window's start may hide notices; a short
+            # answer would hide older ones until the next round, and bring them back as new.
+            if complete:
+                retire_missing(self.db, "ubuntu", ids)
             source_ok(self.db, "ubuntu", len(ids))
 
     async def vulncheck(self):

@@ -211,6 +211,10 @@ def build(items, releases, inventory=None):
         via = {}   # product name -> the sources it matched through
         if matcher:
             for i in {id(i): i for i in parts if i}.values():
+                # An Ubuntu notice attached to another source's item only says Ubuntu
+                # ships a fix for the package (Axis, Puppet...), not that you run it.
+                if i["source"] == "ubuntu" and not v["usnPrimary"]:
+                    continue
                 for name in matcher.match(INV.product_text(i)):
                     via.setdefault(name, set()).add(i["source"])
         v["ours"] = sorted(via)
