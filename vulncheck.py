@@ -6,6 +6,7 @@ Needs a free VulnCheck Community API token. Attribution: data is labelled
 """
 import io
 import json
+from urllib.parse import urlparse
 
 from dbutil import batch
 import time
@@ -114,8 +115,25 @@ async def refresh(db, session, token):
 
 
 def kev_title(vendor, product):
-    vendor, product = vendor or "", product or ""
+    vendor, product = (vendor or "").strip(), (product or "").strip()
     return product if product.lower().startswith(vendor.lower()) else f"{vendor} {product}".strip()
+
+
+GENERIC_HOSTS = ("cve.org", "nvd.nist.gov", "vulncheck.com", "github.com", "cisa.gov", "mitre.org")
+
+
+def unnamed_title(reports):
+    """A brand-new VulnCheck entry can arrive without vendor and product. Name it after the
+    site of its first report (drupal.org, whmcs.com), so it reads as something and can
+    still match What we run, until VulnCheck fills the names in."""
+    for r in reports:
+        host = urlparse(r.get("url") or "").hostname or ""
+        for prefix in ("www.", "help.", "support.", "docs.", "security.", "api."):
+            if host.startswith(prefix):
+                host = host[len(prefix):]
+        if host and not any(host == g or host.endswith("." + g) for g in GENERIC_HOSTS):
+            return f"{host} (product not named yet)"
+    return "Product not named yet"
 
 
 def items(db, since, cisa_cves):
@@ -126,12 +144,15 @@ def items(db, since, cisa_cves):
             continue
         reports = json.loads(r["reports"] or "[]")
         out.append({
-            "id": f"vc:{r['cve']}", "source": "vulncheck", "title": kev_title(r["vendor"], r["product"]),
+            "id": f"vc:{r['cve']}", "source": "vulncheck",
+            "title": kev_title(r["vendor"], r["product"]) or unnamed_title(reports),
             "link": f"https://vulncheck.com/browse/cve/{r['cve']}",
             "published": r["added"], "updated": r["added"], "category": "Known exploited (VulnCheck KEV)",
-            "headline": r["name"], "summary": r["description"], "cves": [r["cve"]],
-            "tags": [t for t in (r["vendor"],) if t],
-            "fingerprint": f"{r['added']}|{len(reports)}|{r['ransomware']}",
+            "headline": (r["name"] or "").strip(), "summary": (r["description"] or "").strip(), "cves": [r["cve"]],
+            "tags": [t for t in ((r["vendor"] or "").strip(),) if t],
+            # an unnamed entry counts as changed once VulnCheck names it (named ones keep their fingerprint)
+            "fingerprint": f"{r['added']}|{len(reports)}|{r['ransomware']}"
+                           + ("" if kev_title(r["vendor"], r["product"]) else "|unnamed"),
             "extra": {"ransomware": r["ransomware"], "reports": reports, "canary": bool(r["canary"])},
         })
     return out

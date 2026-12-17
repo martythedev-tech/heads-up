@@ -314,7 +314,8 @@ def describe(v, releases, today, entries=None):
     elif v["usnPrimary"]:
         title, desc = p["title"], p["summary"]
     elif p["source"] == "vulncheck":
-        title = f"{p['title']}: {kev_short(p)}"
+        short = kev_short(p).strip()
+        title = f"{p['title']}: {short}" if short else p["title"]
         desc = str(p.get("summary") or "")
     elif p["source"] == "msrc":
         product = (p.get("tags") or ["Microsoft"])[0]
@@ -333,7 +334,8 @@ def describe(v, releases, today, entries=None):
     elif p["source"] == "nodejs":
         title, desc = p["title"], p["summary"]
     else:
-        title = f"{p['title']}: {kev_short(p)}"
+        short = kev_short(p).strip()
+        title = f"{p['title']}: {short}" if short else p["title"]
         desc = str(p.get("summary") or "")
         words = desc.split(" ", 2)
         if len(words) > 2 and words[0] == words[1]:
