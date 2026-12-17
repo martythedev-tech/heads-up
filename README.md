@@ -103,8 +103,13 @@ item Microsoft fixed in that month or earlier moves to Done, and older ones
 say which update to install. Windows updates are cumulative, so one month
 covers everything before it. The fix month comes from the update guide: the
 last three releases in full, and older CVEs on the list looked up once.
-Other sources don't publish fixed versions in a usable form, so for them the
-version is a note. Editing the list doesn't
+For any other product with a version (n8n, Proxmox, ...), the affected
+versions in the official CVE record decide, but only when that's safe: the
+record must name exactly your product, its ranges must be plain version
+numbers, and your version needs three numbers ("2.50.6"). Outside every range
+moves the item to Done ("outside the versions the CVE record lists as
+affected"); inside one says what to upgrade to. When the record can't tell,
+the version is a note. Editing the list doesn't
 send webhook alerts for the entries it moves.
 
 Not yet exploited items move to **Patch soon** when they are critical, rated
@@ -405,7 +410,7 @@ one (the keyring entry is `service heads-up purpose admin`).
 A small aiohttp app (`app.py`; grouping in `vulns.py`, alerts in
 `webhooks.py`, accounts in `users.py`, search in `search.py`, source health in
 `health.py`, backups in `backups.py`, the down alert in `watchdog.py`, charts and Radar in `charts.py`,
-exploit code in `exploits.py`, Microsoft in `msrc.py`, TrueNAS in `truenas.py`, Fortinet in `fortinet.py`, VMware advisories in `vmsa.py` (fixed-version checks in `vmware.py`), Node.js security releases in `nodejs.py`, CVEs in free text and the old-CVE check in `cvetext.py` / `cvecheck.py`, what we run in `inventory.py`, VulnCheck in
+exploit code in `exploits.py`, Microsoft in `msrc.py`, TrueNAS in `truenas.py`, Fortinet in `fortinet.py`, VMware advisories in `vmsa.py` (fixed-version checks in `vmware.py`), Node.js security releases in `nodejs.py`, CVE-record version ranges in `cverecord.py`, CVEs in free text and the old-CVE check in `cvetext.py` / `cvecheck.py`, what we run in `inventory.py`, VulnCheck in
 `vulncheck.py`, transaction helper in `dbutil.py`) with a static front end and SQLite
 state, run by a hardened systemd unit (`DynamicUser`, read-only system,
 secrets via `systemd-creds`). Run it locally without TLS:
