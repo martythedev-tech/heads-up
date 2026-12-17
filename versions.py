@@ -29,6 +29,7 @@ fix listed, wording that doesn't parse, or a product with no version entered.
 """
 import re
 
+import cverecord as CR
 import nodejs as NJ
 import vmware as VM
 
@@ -138,7 +139,7 @@ def from_ranges(product, ver, ranges):
     return "notaffected", None, None
 
 
-def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None):
+def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None, rec=None):
     """entries: the What we run entries this item matched, each {name, terms, version}.
     fixes: everything fortinet_fixes / truenas_fixes found for this item, all vendors together.
     ranges: Fortinet's affected version ranges (fortinet_ranges), used for a product
@@ -147,6 +148,8 @@ def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None):
     month in the entry's version box.
     vmw: VMware's vCenter/ESXi affected ranges for the item's CVEs (vmware.parse_ranges).
     node: the Node.js security release behind the item (nodejs.info), for Node.js entries.
+    rec: (records, cve ids) — the CVE records' affected lists (cverecord.py), used for a
+    product none of the above covers.
 
     Returns None when no entry with versions has data here, else
     {"fixed": bool (every matched entry is on a fixed or unaffected version), "notes": [...]},
@@ -184,6 +187,11 @@ def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None):
             checked = checked or vm_note["state"] != "noversion"
             continue
         if not mine and not mine_r:
+            note = CR.check(e, *rec) if rec else None
+            if note:
+                notes.append(note)
+                checked = True
+                continue
             notes.append({"product": e["name"], "version": None, "state": "nodata", "fix": None})
             continue
         if not versions:
@@ -268,6 +276,9 @@ def why(result):
         elif st == "needline":
             out += [[run + ": ", False], ["add the release line", True],
                     [f" (e.g. 8.0 U3k build {n['version']}) so it can be compared.", False]]
+        elif st == "recaffected":
+            out += [[run + ": ", False], ["affected", True],
+                    [" (per the CVE record, which lists no fixed version); check the vendor's advisory.", False]]
         elif st == "affected":
             out += [[run + ": ", False], ["affected", True],
                     [f" (up to {n['upto']}); Fortinet gives no fix version here, check the advisory.", False]]
@@ -281,6 +292,8 @@ def why(result):
 def why_done(result):
     """'why' segments for an item closed because every version you run is fixed or not affected."""
     def basis(n):
+        if n["state"] == "notaffected" and n.get("vendor") == "CVE record":
+            return "outside the versions the CVE record lists as affected"
         if n["state"] == "notaffected":
             return "not listed as affected"
         if n["state"] == "msfixed":

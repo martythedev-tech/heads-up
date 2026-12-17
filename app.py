@@ -49,7 +49,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.25.4"
+VERSION = "0.26.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -576,11 +576,19 @@ class Fetcher:
             await self.on_routing()
 
     async def enrich(self):
-        rows = self.db.execute("SELECT source, cves FROM items WHERE active=1").fetchall()
+        rows = self.db.execute("SELECT source, title, tags, extra, cves FROM items WHERE active=1").fetchall()
         everything, detailed, briefed, scored, checked = set(), set(), set(), set(), set()
+        # CVEs of items for products on What we run with a version: their CVE records
+        # (affected versions) are read first
+        versioned = INV.Matcher([e for e in INV.entries(self.db) if str(e.get("version") or "").strip()])
+        ours = set()
         for r in rows:
             cves = json.loads(r["cves"] or "[]")
             everything.update(cves)
+            if versioned and r["source"] != "ubuntu" and versioned.match(INV.product_text(
+                    {"source": r["source"], "title": r["title"], "tags": json.loads(r["tags"] or "[]"),
+                     "extra": json.loads(r["extra"] or "{}")})):
+                ours.update(cves)
             if r["source"] in ("zerowire", "kev"):
                 detailed.update(cves)
             if r["source"] == "zerowire":
@@ -631,7 +639,8 @@ class Fetcher:
         # old-CVE-check CVEs first, then the rest scored
         try:
             first = detailed | checked
-            n = await SSVC.lookup(self.db, self.session, sorted(first), sorted(scored - first))
+            n = await SSVC.lookup(self.db, self.session, sorted(ours) + sorted(first - ours),
+                                  sorted(scored - first - ours))
             source_ok(self.db, "ssvc", n)
         except Exception as e:
             source_err(self.db, "ssvc", e)
@@ -900,6 +909,8 @@ def build_state(db, inventory=None):
         cves[cve_id]["ssvc"] = s
     for cve_id, d in SSVC.published_dates(db, cves).items():
         cves[cve_id]["published"] = d
+    for cve_id, a in SSVC.affected(db, cves).items():
+        cves[cve_id]["record"] = a
     for cve_id, info in FN.cve_info(db, cves).items():
         cves[cve_id]["fortinet"] = info
         use_vendor_score(cves[cve_id], info, "Fortinet")

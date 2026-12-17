@@ -15,6 +15,7 @@ def make_fetcher(failing, target_source="zerowire"):
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.row_factory = sqlite3.Row
     db.executescript(app.SCHEMA)
+    app.INV.migrate(db)
 
     def add_item(item_id, source, cve):
         db.execute("INSERT INTO items(id, source, cves, active) VALUES(?,?,?,1)", (item_id, source, json.dumps([cve])))
@@ -93,6 +94,7 @@ def test_a_success_resets_the_failure_count_and_clears_the_record():
 def test_blank_errors_get_a_name():
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.executescript(app.SCHEMA)
+    app.INV.migrate(db)
     app.source_err(db, "x", TimeoutError())
     assert db.execute("SELECT error FROM sources").fetchone()[0] == "TimeoutError"
     app.source_err(db, "x", RuntimeError("HTTP 500"))

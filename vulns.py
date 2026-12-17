@@ -348,8 +348,11 @@ def describe(v, releases, today, entries=None):
     ranges = VS.fortinet_ranges([r for page in fn_pages.values() for r in page.get("ranges") or []])
     ms_fix = VS.ms_fixes([c.get("msFix") for c in cves])
     vm_ranges = [r for c in cves for r in c.get("vmware") or []]
-    vcheck = (VS.check([entries[n] for n in ours if n in (entries or {})], fixes, ranges, ms_fix, vm_ranges, nj)
-              if ours and (fixes or ranges or ms_fix or vm_ranges or nj) else None)
+    # the CVE records' affected versions, for products without their own fix data
+    records = {c["id"]: c["record"] for c in cves if c.get("record") is not None}
+    rec = (records, [c["id"] for c in cves]) if records else None
+    vcheck = (VS.check([entries[n] for n in ours if n in (entries or {})], fixes, ranges, ms_fix, vm_ranges, nj, rec)
+              if ours and (fixes or ranges or ms_fix or vm_ranges or nj or rec) else None)
     ms_noted = bool(vcheck) and any(n.get("vendor") == "Microsoft" for n in vcheck["notes"])
     triage = p.get("triage")
     manual = (triage or {}).get("state") not in (None, "untriaged")
