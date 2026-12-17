@@ -77,6 +77,9 @@ def short_date(iso):
         d = datetime.fromisoformat(iso[:10])
     except ValueError:
         return iso
+    # a date from another year says which one ("Dec 23, 2025"), so it can't read as next week
+    if d.year != datetime.now(timezone.utc).year:
+        return f"{d.strftime('%b')} {d.day}, {d.year}"
     return f"{d.strftime('%b')} {d.day}"
 
 
@@ -371,8 +374,18 @@ def describe(v, releases, today, entries=None):
     ours_serious = ((cvss or 0) >= 7 or prio in ("high", "critical") or bool(zw)
                     or (bool(tn) and tn.get("level") in ("high", "critical"))
                or (bool(nj) and nj.get("highest") in ("high", "critical")))
+    # An Ubuntu notice whose CVEs were reported exploited long ago (UnRAR 2022, Lua 2025):
+    # the Ubuntu update is the action, not an emergency.
+    usn_stale = v["usnPrimary"] and exploited and not recent_kev
+    # An old CVE (two or more years) on a product you run, e.g. a 2022 Apple bug CISA
+    # only listed now: current versions were fixed long ago.
+    old_listed = bool(ours) and exploited and old_cve and not cf_urgent and not v["usnPrimary"]
     if done:
         group = "done"
+    elif ours and usn_stale:
+        group = "soon"
+    elif old_listed:
+        group = "aware"
     elif ours and exploited:
         group = "soon" if tn_softened else "act"
     elif ours and ours_serious and not tn_softened:
@@ -415,6 +428,11 @@ def describe(v, releases, today, entries=None):
                 why += [[f" Check whether you run {product}." + (" (An older CVE, only recently reported as exploited.)" if old_cve else ""), False]]
         if zw:
             why += [[" ", False], *cf_says(zw, ".")]
+        if usn_stale and ours:
+            why += [[" Reported a while ago; installing the Ubuntu update fixes it.", False]]
+        if old_listed:
+            year = max(years)
+            why += [[f" An old CVE ({year}), only now listed: fixed long ago; check only if you still run versions from back then.", False]]
         if not recent_kev and not cf_urgent and not fn_not_mine and not ours:
             product = v["kevs"][0]["title"] if v["kevs"] else "it"
             why += [[f" Reported over 2 weeks ago; check whether you run {product}.", False]]
