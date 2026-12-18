@@ -417,6 +417,10 @@ table.users tr.off td { opacity: 0.6; }
 
 /* charts tab */
 #charts { margin-top: 8px; }
+.jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+.jump button { height: 28px; padding: 0 10px; font-size: 12.5px; }
+/* land below the sticky header */
+#charts h2.sec, #charts .chart-card { scroll-margin-top: 76px; }
 h2.sec { font-size: 18px; margin: 26px 0 10px; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
 .charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .chart-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 12px; box-shadow: var(--shadow); min-width: 0; }

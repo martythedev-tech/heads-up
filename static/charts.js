@@ -210,7 +210,7 @@ const nice = (s) => PRODUCT_NAMES[s] || String(s).replace(/_/g, " ").replace(/\b
 function radarSection(radar) {
   const isAdmin = data?.user?.role === "admin";
   if (!radar.configured) {
-    return `<h2 class="sec">Internet attacks <span class="badge cf">Cloudflare Radar</span></h2>
+    return `<h2 class="sec" id="sec-radar">Internet attacks <span class="badge cf">Cloudflare Radar</span></h2>
       <div class="box radar-off"><b>See where attacks come from and who they target</b>
       <p class="muted">Cloudflare Radar shows attack traffic seen across Cloudflare's network: a world map of attack origins and targets, attack volume over the last 4 weeks, the busiest attack routes and the industries targeted. It needs a free Cloudflare API token.</p>
       ${isAdmin ? `<button class="primary" id="radar-setup">Add a Cloudflare token</button>` : `<p class="muted">Ask an admin to add a Cloudflare token.</p>`}</div>`;
@@ -226,7 +226,7 @@ function radarSection(radar) {
   const top = rows.slice(0, 10);
   const pairs = d.l7Pairs || [];
   const status = radar.error ? `<span class="bad-text">Last update failed: ${esc(radar.error)}</span>` : radar.at ? `Updated ${ago(radar.at)}` : "Fetching for the first time…";
-  return `<h2 class="sec">Internet attacks <span class="badge cf">Cloudflare Radar</span> <span class="muted small">last 7 days · ${status}</span></h2>
+  return `<h2 class="sec" id="sec-radar">Internet attacks <span class="badge cf">Cloudflare Radar</span> <span class="muted small">last 7 days · ${status}</span></h2>
     <div class="charts-grid">
       ${card("c-map", `Where ${what} ${sideTxt}`, `Share of ${what} seen by Cloudflare, by country. Countries outside the top ${rows.length} are grey.`,
         rows.length ? worldMap(rows, what) : `<p class="muted">No data yet.</p>`,
@@ -268,7 +268,7 @@ function exploitTiles() {
   const count = (k) => open.filter((v) => v.exploit === k).length;
   const none = open.filter((v) => !v.exploit).length;
   const tile = (n, t, d) => `<div class="stat"><div class="n">${fmt(n)}</div><div class="t">${t}</div><div class="d">${d}</div></div>`;
-  return `<h2 class="sec">Public exploit code <span class="muted small">open vulnerabilities, strongest signal each</span></h2>
+  return `<h2 class="sec" id="sec-exploits">Public exploit code <span class="muted small">open vulnerabilities, strongest signal each</span></h2>
     <div class="stats four">
       ${tile(count("metasploit"), "Metasploit module", "Ready-made attack tool")}
       ${tile(count("exploitdb"), "Exploit-DB entry", "Published exploit")}
@@ -375,7 +375,7 @@ function routingCards(radar) {
 
 let ptIndex = 0;
 function patchTuesdaySection(list) {
-  const head = `<h2 class="sec">Microsoft Patch Tuesday <span class="badge ms">Microsoft</span></h2>`;
+  const head = `<h2 class="sec" id="sec-pt">Microsoft Patch Tuesday <span class="badge ms">Microsoft</span></h2>`;
   if (!list || !list.length) return `${head}<div class="box muted">Microsoft's updates arrive with the first fetch (within a few minutes).</div>`;
   const m = list[Math.min(ptIndex, list.length - 1)];
   const tools = `<div class="seg">${list.map((x, i) => `<button data-pt="${i}" class="${x === m ? "on" : ""}">${esc(x.label.split(" ")[0])}</button>`).join("")}</div>`;
@@ -412,7 +412,8 @@ function renderCharts() {
   if (!c) return;
   const kevYear = c.kevYear;
   $("#charts").innerHTML = `
-    <h2 class="sec">Right now <span class="muted small">from this dashboard</span></h2>
+    <nav class="jump" id="charts-jump" aria-label="Jump to a section"></nav>
+    <h2 class="sec" id="sec-now">Right now <span class="muted small">from this dashboard</span></h2>
     ${progressTiles(c.progress)}
     <div class="charts-grid">
       ${card("c-scatter", "Severity against exploit chance", "Each dot is an open vulnerability. Top right is where to look first.",
@@ -426,7 +427,7 @@ function renderCharts() {
         c.kevCwes.length ? hbars(c.kevCwes, { label: (r) => r.name, value: (r) => r.count, tip: (r) => `${r.name} (${r.cwe}): ${r.count}` }) : `<p class="muted">Weakness types arrive with the next CISA update (within 3 hours).</p>`,
         table(["Weakness", "CWE", "Count"], c.kevCwes.map((r) => [esc(r.name), esc(r.cwe), r.count])))}
     </div>
-    ${c.vulncheck ? `<h2 class="sec">What VulnCheck adds <span class="badge vc">VulnCheck KEV</span> <span class="muted small">last ${c.vulncheck.days} days</span></h2>
+    ${c.vulncheck ? `<h2 class="sec" id="sec-vc">What VulnCheck adds <span class="badge vc">VulnCheck KEV</span> <span class="muted small">last ${c.vulncheck.days} days</span></h2>
     <div class="stats">
       <div class="stat"><div class="n">${fmt(c.vulncheck.total)}</div><div class="t">Newly exploited</div><div class="d">Added to VulnCheck KEV</div></div>
       <div class="stat warn"><div class="n">${fmt(c.vulncheck.notOnCisa)}</div><div class="t">Not on CISA's list</div><div class="d">Only VulnCheck has these</div></div>
@@ -442,6 +443,18 @@ function renderCharts() {
   const setup = $("#radar-setup");
   if (setup) setup.onclick = () => openAccount();
   shortenTables();
+  renderJumps();
+}
+
+// Section links at the top of Charts: only for sections on the page (VulnCheck and the
+// Radar ones depend on tokens). Buttons that scroll, not #links: the URL is the app's.
+const JUMPS = [["Our status", "sec-now"], ["Exploited", "c-monthly"], ["VulnCheck", "sec-vc"],
+  ["Exploit code", "sec-exploits"], ["Patch Tuesday", "sec-pt"], ["Internet attacks", "sec-radar"], ["Routing", "c-mynets"]];
+function renderJumps() {
+  const nav = $("#charts-jump");
+  if (!nav) return;
+  nav.innerHTML = JUMPS.filter(([, id]) => document.getElementById(id))
+    .map(([label, id]) => `<button class="ghost" data-jump="${id}">${label}</button>`).join("");
 }
 
 // Long tables show their first rows and a "Show all" button, so the page scrolls
@@ -490,6 +503,8 @@ document.addEventListener("click", (e) => {
     tbl.textContent = t.hidden ? "Table" : "Chart";
     return;
   }
+  const jump = e.target.closest("#charts [data-jump]");
+  if (jump) return document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "start" });
   const more = e.target.closest("[data-show-all]");
   if (more) {
     const id = more.dataset.showAll;
