@@ -49,7 +49,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.26.0"
+VERSION = "0.26.1"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -78,6 +78,7 @@ UBUNTU_CVE = "https://ubuntu.com/security/cves/{}.json"
 EPSS = "https://api.first.org/data/v1/epss"
 NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 OSV = "https://api.osv.dev/v1/vulns/UBUNTU-{}"
+UNRATED_RECHECK = 3 * 3600   # notice CVEs OSV has no Ubuntu rating for yet
 
 KEV_WINDOW_DAYS = 45      # KEV additions shown as their own items
 USN_WINDOW_DAYS = 21      # Ubuntu notices shown
@@ -581,10 +582,12 @@ class Fetcher:
         # CVEs of items for products on What we run with a version: their CVE records
         # (affected versions) are read first
         versioned = INV.Matcher([e for e in INV.entries(self.db) if str(e.get("version") or "").strip()])
-        ours = set()
+        ours, in_notices = set(), set()
         for r in rows:
             cves = json.loads(r["cves"] or "[]")
             everything.update(cves)
+            if r["source"] == "ubuntu":
+                in_notices.update(cves)
             if versioned and r["source"] != "ubuntu" and versioned.match(INV.product_text(
                     {"source": r["source"], "title": r["title"], "tags": json.loads(r["tags"] or "[]"),
                      "extra": json.loads(r["extra"] or "{}")})):
@@ -645,11 +648,21 @@ class Fetcher:
         except Exception as e:
             source_err(self.db, "ssvc", e)
         # Ubuntu's priority for every CVE in a notice, via OSV (reliable, fast).
+        # A CVE named in a Ubuntu notice is in Ubuntu: when OSV has no Ubuntu rating
+        # for it yet (404 or no Ubuntu score), that is OSV lagging the notice, so look
+        # again every few hours instead of weekly. Otherwise a new notice only shows up
+        # (and alerts) when the weekly recheck finds its rating (USN-9784-1: 7 days late).
         marks = ",".join("?" * len(everything)) or "''"
         todo = [r["id"] for r in self.db.execute(
             f"SELECT id FROM cve WHERE id IN ({marks}) AND (ubuntu_at IS NULL OR ubuntu_at < ?)"
             " ORDER BY ubuntu_at IS NOT NULL, id DESC LIMIT 2500",
             (*everything, now() - 7 * 86400))]
+        unrated = sorted(in_notices)
+        marks_n = ",".join("?" * len(unrated)) or "''"
+        todo += [r["id"] for r in self.db.execute(
+            f"SELECT id FROM cve WHERE id IN ({marks_n}) AND ubuntu_at >= ? AND ubuntu_at < ?"
+            " AND (ubuntu_priority IS NULL OR ubuntu_priority = 'not-in-ubuntu') LIMIT 500",
+            (*unrated, now() - 7 * 86400, now() - UNRATED_RECHECK))]
         sem = asyncio.Semaphore(8)
 
         async def one(c):

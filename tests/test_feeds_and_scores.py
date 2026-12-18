@@ -236,4 +236,54 @@ def test_ubuntu_tracker_still_only_for_briefings_and_kev():
     assert f_calls == [], f_calls
 
 
+def osv_calls(db):
+    calls = []
+    f = app.Fetcher(db)
+
+    async def quiet(*a, **k):
+        return True
+
+    async def noop(*a, **k):
+        return 0
+
+    async def get(*a, **k):
+        return {"data": []}
+
+    async def osv(c):
+        calls.append(c)
+        return "high"
+
+    real = asyncio.sleep
+
+    async def fast(_):
+        await real(0)
+
+    app.asyncio.sleep = fast
+    app.X.refresh_series = noop
+    app.X.refresh_poc = noop
+    app.X.refresh_ms_poc = noop
+    f.nvd_one, f.ubuntu_one, f.get, f.session, f.osv_priority = quiet, quiet, get, object(), osv
+    asyncio.run(f.enrich())
+    return calls
+
+
+def test_notice_cves_without_an_ubuntu_rating_are_rechecked_within_hours():
+    db = fresh()
+    add_item(db, "usn:USN-1-1", "ubuntu", ["CVE-2026-5001", "CVE-2026-5002"])
+    add_item(db, "ms:CVE-2026-5003", "msrc", ["CVE-2026-5003"])
+    osv_calls(db)  # first look-up for all three
+    hours_ago = app.now() - 4 * 3600
+    db.execute("UPDATE cve SET ubuntu_priority='not-in-ubuntu', ubuntu_at=? WHERE id IN"
+               " ('CVE-2026-5001', 'CVE-2026-5003')", (hours_ago,))
+    db.execute("UPDATE cve SET ubuntu_priority='medium', ubuntu_at=? WHERE id='CVE-2026-5002'", (hours_ago,))
+    calls = osv_calls(db)
+    # only the notice CVE OSV didn't rate; rated ones and other sources wait a week
+    assert calls == ["CVE-2026-5001"], calls
+    assert db.execute("SELECT ubuntu_priority FROM cve WHERE id='CVE-2026-5001'").fetchone()[0] == "high"
+    # just looked at: not again within the same few hours
+    db.execute("UPDATE cve SET ubuntu_priority='not-in-ubuntu', ubuntu_at=? WHERE id='CVE-2026-5001'",
+               (app.now() - 3600,))
+    assert osv_calls(db) == []
+
+
 helpers.run_tests(globals())
