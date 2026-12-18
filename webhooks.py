@@ -254,6 +254,13 @@ def hint(kind, status, text):
     return ""
 
 
+def wants_ours(e):
+    """An alert passes a webhook's "Only what we run" when its vulnerability is for a product
+    on the list."""
+    event, v, _ = e
+    return bool(v.get("ours"))
+
+
 # --- the service ---------------------------------------------------------------------------
 
 class Webhooks:
@@ -263,6 +270,8 @@ class Webhooks:
         self.base_url = base_url.rstrip("/")
         self.session = None
         db.executescript(SCHEMA)
+        if "ours_only" not in [c[1] for c in db.execute("PRAGMA table_info(webhooks)")]:
+            db.execute("ALTER TABLE webhooks ADD COLUMN ours_only INTEGER DEFAULT 0")
 
     async def http(self):
         if self.session is None or self.session.closed:
@@ -283,7 +292,7 @@ class Webhooks:
                 (r["id"],))]
             out.append({"id": r["id"], "name": r["name"], "kind": r["kind"], "url": mask(url) if url else "(unreadable)",
                         "hasSecret": bool(r["secret_enc"]), "events": json.loads(r["events"] or "[]"),
-                        "enabled": bool(r["enabled"]), "createdBy": r["created_by"],
+                        "enabled": bool(r["enabled"]), "oursOnly": bool(r["ours_only"]), "createdBy": r["created_by"],
                         "lastAt": r["last_at"], "lastOk": r["last_ok"], "lastDetail": r["last_detail"],
                         "recent": recent})
         return out
@@ -309,20 +318,21 @@ class Webhooks:
         if not row and not url:
             raise ValueError("Paste the webhook URL")
         enabled = 1 if body.get("enabled", True) else 0
+        ours_only = 1 if body.get("oursOnly") else 0
         if row:
             self.db.execute(
-                "UPDATE webhooks SET name=?, kind=?, events=?, enabled=?"
+                "UPDATE webhooks SET name=?, kind=?, events=?, enabled=?, ours_only=?"
                 + (", url_enc=?" if url else "") + (", secret_enc=?" if secret or body.get("clearSecret") else "")
                 + " WHERE id=?",
-                (name, kind, json.dumps(events), enabled,
+                (name, kind, json.dumps(events), enabled, ours_only,
                  *([self.box.seal(url)] if url else []),
                  *([self.box.seal(secret)] if secret or body.get("clearSecret") else []), wid))
         else:
             wid = secrets.token_hex(8)
-            self.db.execute("INSERT INTO webhooks(id, name, kind, url_enc, secret_enc, events, enabled, created, created_by)"
-                            " VALUES(?,?,?,?,?,?,?,?,?)",
+            self.db.execute("INSERT INTO webhooks(id, name, kind, url_enc, secret_enc, events, enabled, created, created_by,"
+                            " ours_only) VALUES(?,?,?,?,?,?,?,?,?,?)",
                             (wid, name, kind, self.box.seal(url), self.box.seal(secret), json.dumps(events),
-                             enabled, time.time(), user))
+                             enabled, time.time(), user, ours_only))
         log(f"webhook {wid} ({kind}) saved by {user}")
         return wid
 
@@ -380,9 +390,13 @@ class Webhooks:
         """events: [(event, vuln, extra)] -> deliver to every webhook that wants them."""
         if not events or not self.box:
             return
+        # "Only what we run" means nothing while the list is empty: then everything goes
+        have_list = self.db.execute("SELECT 1 FROM inventory LIMIT 1").fetchone() is not None
         for row in self.db.execute("SELECT * FROM webhooks WHERE enabled=1").fetchall():
             wanted = set(json.loads(row["events"] or "[]"))
             mine = [e for e in events if e[0] in wanted]
+            if row["ours_only"] and have_list:
+                mine = [e for e in mine if wants_ours(e)]
             if not mine:
                 continue
             if len(mine) > BATCH_LIMIT:
@@ -393,6 +407,8 @@ class Webhooks:
                                 payload(row["kind"], event, v, extra, f"{self.base_url}/#{v['id']}"))
 
     async def send_note(self, event, title, body, facts, link):
+        # vendor notes (Patch Tuesday, TrueNAS, Fortinet, VMware, Node.js, routing, source) are
+        # their own opt-in events, so "Only what we run" doesn't filter them
         if not self.box:
             return
         for row in self.db.execute("SELECT * FROM webhooks WHERE enabled=1").fetchall():

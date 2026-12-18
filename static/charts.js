@@ -395,7 +395,7 @@ function patchTuesdaySection(list) {
       ${card("c-pt-first", "Patch these first", "Exploited, disclosed, and critical fixes Microsoft expects to be attacked",
         m.first.length ? `<div class="tbl-scroll"><table class="data"><thead><tr><th>CVE</th><th>What</th><th>Product</th><th>Rating</th><th>Flags</th></tr></thead><tbody>${m.first.map((r) => `<tr>
           <td><a class="mono" href="https://msrc.microsoft.com/update-guide/vulnerability/${esc(r.cve)}" target="_blank" rel="noopener">${esc(r.cve)}</a></td>
-          <td>${esc(r.title)}</td><td>${esc(r.product || "")}</td><td>${esc(r.severity || "")}${r.cvss ? ` · ${r.cvss.toFixed(1)}` : ""}</td><td>${flags(r)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nothing stands out this month.</p>`, null)}
+          <td>${(r.ours || []).length ? `<span class="ours" title="On What we run: ${esc(r.ours.join(", "))}">WE RUN</span>${r.patched ? ` <span class="pill ok" title="Your patch month on What we run covers this update">patched</span>` : ""} ` : ""}${esc(r.title)}</td><td>${esc(r.product || "")}</td><td>${esc(r.severity || "")}${r.cvss ? ` · ${r.cvss.toFixed(1)}` : ""}</td><td>${flags(r)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Nothing stands out this month.</p>`, null)}
       ${card("c-pt-products", "Most-fixed products", "Number of fixes per product this month; hover for how many are critical",
         hbars(m.byProduct, { label: (r) => r.name, value: (r) => r.count, tip: (r) => `${r.name}: ${r.count} fixes, ${r.critical} critical` }),
         table(["Product", "Fixes", "Critical"], m.byProduct.map((r) => [esc(r.name), r.count, r.critical])))}
@@ -456,6 +456,24 @@ function renderJumps() {
   nav.innerHTML = JUMPS.filter(([, id]) => document.getElementById(id))
     .map(([label, id]) => `<button class="ghost" data-jump="${id}">${label}</button>`).join("");
 }
+
+// the button of the section being read is marked while the page scrolls
+let jumpTick = false;
+window.addEventListener("scroll", () => {
+  if (jumpTick) return;
+  jumpTick = true;
+  requestAnimationFrame(() => {
+    jumpTick = false;
+    const buttons = [...document.querySelectorAll("#charts-jump button")];
+    if (!buttons.length || !buttons[0].offsetParent) return;   // Charts tab not shown
+    let current = null;
+    for (const b of buttons) {
+      const el = document.getElementById(b.dataset.jump);
+      if (el && el.getBoundingClientRect().top <= 130) current = b;
+    }
+    buttons.forEach((b) => b.classList.toggle("on", b === current));
+  });
+}, { passive: true });
 
 // Long tables show their first rows and a "Show all" button, so the page scrolls
 // as one (inner scroll boxes caught the mouse wheel). Remembered per card.

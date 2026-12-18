@@ -27,6 +27,7 @@ import inventory as INV
 import nodejs as NJ
 import versions as VS
 import vmware as VM
+import vulns as V
 
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 LOOKS_LIKE_MONTH = re.compile(r"(?<![\d.])(20\d\d)-(\d{1,2})(?![\d.])")
@@ -176,7 +177,13 @@ def check(entry, ctx, others=()):
                 hint = _ubuntu_guess(v)
                 out.append(_e(f"“{v}” isn't an Ubuntu release. Releases look like 24.04 or 22.04"
                               + (f"; did you mean {hint}?" if hint else ".")))
-        out.append(_n("Kept as a note: Ubuntu notices aren't filtered by release."))
+        names = V.ubuntu_codenames({"name": name, "terms": terms, "version": version})
+        if names:
+            out.append(_n(f"Ubuntu notices count for this entry only when they cover "
+                          f"{', '.join(sorted(names))} (the release{'s' if len(names) > 1 else ''} you entered)."))
+        elif not any(e["level"] == "error" for e in out):
+            out.append(_w("Heads Up doesn't know this Ubuntu release, so notices aren't filtered by it "
+                          "(it knows " + ", ".join(sorted(V.UBUNTU_CODENAMES)) + ")."))
         return out
 
     if vm_kind:

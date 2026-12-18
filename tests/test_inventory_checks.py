@@ -86,6 +86,8 @@ def test_ubuntu_point_typo_is_an_error_with_a_suggestion():
     found = run(ctx, "Ubuntu", ["Ubuntu"], "24.0.4")
     assert levels(found)[0] == "error" and "did you mean 24.04" in found[0]["text"], found
     assert "error" not in levels(run(ctx, "Ubuntu", ["Ubuntu"], "24.04, 22.04.5"))
+    assert "noble" in run(ctx, "Ubuntu", ["Ubuntu"], "24.04")[-1]["text"]
+    assert levels(run(ctx, "Ubuntu", ["Ubuntu"], "23.04")) == ["warning"]
 
 
 def test_fortinet_version_newer_than_any_advisory_names_is_a_warning():

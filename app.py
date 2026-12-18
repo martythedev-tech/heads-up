@@ -38,6 +38,7 @@ import search as SR
 import truenas as TN
 import fortinet as FN
 import inventory as INV
+import versions as VS
 import invcheck as IC
 import vulncheck as VC
 import vmware as VM
@@ -50,7 +51,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.27.1"
+VERSION = "0.28.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -707,6 +708,8 @@ class Fetcher:
                 log("[ubuntu-cve] tracker is failing; trying again next round")
                 break
             await asyncio.sleep(1)
+        # a finished round clears an old enrich error (one from November stayed for weeks)
+        source_ok(self.db, "enrich", len(everything))
 
     async def nvd_one(self, cve_id):
         wait = self.nvd_last + 7 - now()
@@ -769,7 +772,22 @@ class Fetcher:
         return prio
 
     async def ubuntu_one(self, cve_id):
-        """True when the tracker answered (found or not), False when it failed."""
+        """True when OSV or the tracker answered (found or not), False when both failed.
+        OSV's UBUNTU- record answers fast and reliably for every CVE Ubuntu has triaged; the
+        tracker (which often hangs) is only asked for the rest: new CVEs still "needs-triage"
+        aren't in OSV yet."""
+        try:
+            async with self.session.get(OSV.format(cve_id), timeout=ClientTimeout(total=15)) as r:
+                d = await r.json(content_type=None) if r.status == 200 else None
+        except Exception:
+            d = None
+        if d and d.get("affected"):
+            status = osv_ubuntu_status(d, UBUNTU_RELEASES)
+            prio = next((x["score"] for x in d.get("severity") or [] if x.get("type") == "Ubuntu"), None)
+            self.db.execute("UPDATE cve SET ubuntu_priority=COALESCE(?, ubuntu_priority), ubuntu_status=?, ubuntu_at=?"
+                            " WHERE id=?", (prio, json.dumps(status[:6]), now(), cve_id))
+            source_ok(self.db, "ubuntu-cve", 1)
+            return True
         try:
             async with self.session.get(UBUNTU_CVE.format(cve_id), timeout=ClientTimeout(total=20)) as r:
                 if r.status == 404:
@@ -792,6 +810,25 @@ class Fetcher:
                         (d.get("priority"), json.dumps(status[:6]), now(), cve_id))
         source_ok(self.db, "ubuntu-cve", 1)
         return True
+
+
+def osv_ubuntu_status(d, releases):
+    """An OSV UBUNTU- record -> [{package, releases: {codename: released|needed}}] like the
+    tracker's: "Ubuntu:24.04:LTS" and "Ubuntu:Pro:24.04:LTS" are both noble (a fix in Ubuntu Pro
+    counts as released, as the tracker says); a release with a "fixed" event is released, one
+    without is needed. Releases Heads Up doesn't report on, or doesn't know, are left out."""
+    per_pkg = {}
+    for a in d.get("affected") or []:
+        pkg = (a.get("package") or {})
+        m = re.match(r"Ubuntu:(?:Pro:)?(\d\d\.\d\d)", pkg.get("ecosystem") or "")
+        code = V.UBUNTU_CODENAMES.get(m[1]) if m else None
+        if not code or code not in releases or not pkg.get("name"):
+            continue
+        fixed = any("fixed" in e for rg in a.get("ranges") or [] for e in rg.get("events") or [])
+        rels = per_pkg.setdefault(pkg["name"], {})
+        if fixed or rels.get(code) != "released":
+            rels[code] = "released" if fixed else rels.get(code, "needed")
+    return [{"package": p, "releases": r} for p, r in per_pkg.items()]
 
 
 # --- auth ---------------------------------------------------------------------
@@ -1281,12 +1318,33 @@ async def api_charts(request):
     out = C.build(db, state["vulns"], state["items"])
     radar, at = C.radar_data(db)
     src = db.execute("SELECT * FROM sources WHERE name='radar'").fetchone()
-    out["patchTuesday"] = MS.summary(db)
+    out["patchTuesday"] = mark_ours_patch_tuesday(MS.summary(db), INV.entries(db))
     out["vulncheck"] = VC.stats(db, datetime.now(timezone.utc).date().isoformat()) if secret_setting(request.app, "vulncheck_token") else None
     out["radar"] = {"configured": bool(radar_token(request.app)), "data": radar, "at": at,
                     "watch": watch_asns(request.app), "watched": C.watched_events(radar),
                     "error": src["error"] if src and src["error"] and (not src["ok_at"] or src["err_at"] > src["ok_at"]) else None}
     return compressed(request, out)
+
+
+def mark_ours_patch_tuesday(months, entries):
+    """Patch these first: WE RUN on rows for products on What we run (matched like a Microsoft
+    item on the list), "patched" when every matching entry is patched through that month or
+    later; our rows first, Microsoft's order otherwise."""
+    matcher = INV.Matcher(entries)
+    by_name = {e["name"]: e for e in entries}
+    for m in months:
+        try:
+            y, mon = m["release"].split("-")
+            month = (int(y), MS.MONTHS.index(mon) + 1)
+        except (ValueError, KeyError):
+            month = None
+        for r in m["first"]:
+            names = matcher.match(INV.product_text({"source": "msrc", "title": r["title"], "tags": [r["product"] or ""]})) if matcher else []
+            r["ours"] = names
+            through = [VS.parse_month(by_name[n].get("version")) for n in names]
+            r["patched"] = bool(names) and month is not None and all(t and t >= month for t in through)
+        m["first"].sort(key=lambda r: not r["ours"])   # stable: Microsoft's order within each part
+    return months
 
 
 def watch_asns(app):

@@ -115,7 +115,8 @@ function buildVulns() {
     v.fns = (src.fnIds || []).map((id) => byId.get(id)).filter(Boolean);
     v.vms = (src.vmIds || []).map((id) => byId.get(id)).filter(Boolean);
     v.njs = (src.njIds || []).map((id) => byId.get(id)).filter(Boolean);
-    v.cveList = v.primary.cves || [];
+    const owned = src.cveIds ? new Set(src.cveIds) : null;
+    v.cveList = (v.primary.cves || []).filter((c) => !owned || owned.has(c.id));
     v.items = [v.zw, ...v.kevs, ...v.usns, ...v.ms, ...v.vcs, ...v.tns, ...v.fns, ...v.vms, ...v.njs].filter(Boolean);
     v.isNew = v.items.some(isNew);
     v.done = v.group === "done";
@@ -847,7 +848,7 @@ function hookCard(h) {
         <button class="ghost" data-hook-edit="${h.id}">Edit</button>
         <button class="ghost danger" data-hook-del="${h.id}">${confirmDelete === h.id ? "Click again to delete" : "Delete"}</button>
       </div></div>
-    <div class="chips">${evs}</div>
+    <div class="chips">${evs}${h.oursOnly ? `<span class="chip">only <span class="ours">WE RUN</span></span>` : ""}</div>
     <div class="small">${deliveryText(h)}</div>${recent}</div>`;
 }
 
@@ -864,6 +865,7 @@ function hookForm(h) {
     <label class="secret-row" ${kind === "json" ? "" : "hidden"}>Signing secret (optional)<input name="secret" autocomplete="off" placeholder="${h.hasSecret ? "Leave empty to keep the current secret" : ""}"></label>
     <fieldset><legend>Tell us when…</legend>${Object.entries(hooksData.events).map(([k, l]) =>
       `<label class="ev"><input type="checkbox" name="ev" value="${k}" ${events.includes(k) ? "checked" : ""}><span><b>${esc(l)}</b><br><span class="muted small">${esc(EVENT_HELP[k])}</span></span></label>`).join("")}</fieldset>
+    <label class="ev"><input type="checkbox" name="oursOnly" ${h.oursOnly ? "checked" : ""}><span><b>Only products on What we run</b><br><span class="muted small">Act now, Patch soon, guidance and status alerts only for products on the What we run list. The vendor announcements above are sent as ticked.</span></span></label>
     <label class="ev"><input type="checkbox" name="enabled" ${h.enabled === false ? "" : "checked"}><span>Turned on</span></label>
     <p class="err" id="hook-err"></p>
     <div class="actions"><button type="button" class="ghost" id="hook-cancel">Cancel</button><button class="primary">${isNew ? "Add webhook" : "Save"}</button></div>
@@ -901,7 +903,7 @@ function renderHooks() {
       e.preventDefault();
       const body = {
         id: editing.id, name: form.name.value, kind: form.kind.value, url: form.url.value,
-        secret: form.secret.value, enabled: form.enabled.checked,
+        secret: form.secret.value, enabled: form.enabled.checked, oursOnly: form.oursOnly.checked,
         events: [...form.querySelectorAll("input[name=ev]:checked")].map((x) => x.value),
       };
       const r = await post("/api/webhooks/save", body);
@@ -1009,6 +1011,7 @@ function invFormBox(e) {
         <li><b>Fortinet, TrueNAS</b>: the version, e.g. <code>7.4.8</code>; <code>7.4.x</code> when you have a mix (then it tells you what to check, but won't close items by itself).</li>
         <li><b>VMware</b>: vCenter <code>8.0 U3m</code> or <code>8.0.3.01200</code>; ESXi <code>8.0 U3k build 25595708</code>.</li>
         <li><b>Node.js</b>: <code>24.22.2</code>, or <code>24.x</code> for a whole line.</li>
+        <li><b>Ubuntu</b>: the release, e.g. <code>24.04</code>; notices that don't cover it no longer count as WE RUN.</li>
         <li><b>Anything else</b>: vendors don't publish fixed versions, so it's just a note.</li>
       </ul></div>
     <label>Note (optional)<input name="note" maxlength="200" value="${esc(e.note || "")}" placeholder="e.g. 2 firewalls at HQ, owner: network team"></label>

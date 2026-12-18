@@ -417,10 +417,13 @@ table.users tr.off td { opacity: 0.6; }
 
 /* charts tab */
 #charts { margin-top: 8px; }
-.jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; }
+/* the jump row sticks under the header (62 px) while the Charts page scrolls */
+.jump { position: sticky; top: 62px; z-index: 4; display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 8px 0;
+  background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); }
 .jump button { height: 28px; padding: 0 10px; font-size: 12.5px; }
-/* land below the sticky header */
-#charts h2.sec, #charts .chart-card { scroll-margin-top: 76px; }
+.jump button.on { border-color: var(--line-strong); background: var(--panel-2); font-weight: 600; }
+/* land below the header and the jump row */
+#charts h2.sec, #charts .chart-card { scroll-margin-top: 116px; }
 h2.sec { font-size: 18px; margin: 26px 0 10px; display: flex; align-items: center; gap: 10px; letter-spacing: -0.01em; }
 .charts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .chart-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 12px; box-shadow: var(--shadow); min-width: 0; }
@@ -511,6 +514,7 @@ table.data tr.click:hover td { background: var(--panel-2); }
 .pill { display: inline-flex; height: 20px; align-items: center; padding: 0 7px; border-radius: 4px; font-size: 11.5px; font-weight: 600; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
 .pill.crit { background: var(--crit-bg); color: var(--crit); }
 .pill.high { background: var(--high-bg); color: var(--high); }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
 .tbl-scroll { overflow-x: auto; }
 .show-all { margin-top: 8px; }
 .stats.four { grid-template-columns: repeat(4, 1fr); }

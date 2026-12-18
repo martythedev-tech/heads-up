@@ -219,10 +219,36 @@ def build(items, releases, inventory=None):
                 if i["source"] == "ubuntu" and not v["usnPrimary"]:
                     continue
                 for name in matcher.match(INV.product_text(i)):
+                    if i["source"] == "ubuntu" and not covers_your_release(entries.get(name), i):
+                        continue
                     via.setdefault(name, set()).add(i["source"])
         v["ours"] = sorted(via)
         v["oursTrueNASOnly"] = bool(via) and all(s == {"truenas"} for s in via.values())
     return [describe(v, releases, today, entries) for v in out]
+
+
+# Ubuntu releases by version, for "Ubuntu 24.04" on What we run (notices name codenames)
+UBUNTU_CODENAMES = {"18.04": "bionic", "20.04": "focal", "22.04": "jammy", "23.10": "mantic",
+                    "24.04": "noble", "24.10": "oracular", "25.04": "plucky", "25.10": "questing",
+                    "26.04": "resolute"}
+
+
+def ubuntu_codenames(entry):
+    """The codenames of the Ubuntu releases an entry's version names ("24.04, 22.04.5" ->
+    {noble, jammy}); empty when it isn't an Ubuntu entry, has no version, or names a release
+    this table doesn't know (then every notice counts, as before)."""
+    if not entry or not re.search(r"\bubuntu\b", " ".join([entry.get("name") or "", *(entry.get("terms") or [])]), re.I):
+        return set()
+    found = re.findall(r"(?<![\d.])(\d\d\.(?:04|10))(?:\.\d+)?(?![\d.])", str(entry.get("version") or ""))
+    names = {UBUNTU_CODENAMES.get(v) for v in found}
+    return set() if not found or None in names else names
+
+
+def covers_your_release(entry, notice):
+    """An Ubuntu notice counts for the Ubuntu entry only when it covers a release you run."""
+    mine = ubuntu_codenames(entry)
+    rels = set((notice.get("extra") or {}).get("releases") or [])
+    return not mine or not rels or bool(mine & rels)
 
 
 def describe(v, releases, today, entries=None):
@@ -547,7 +573,9 @@ def describe(v, releases, today, entries=None):
         "zwId": zw["id"] if zw else None, "zwChanged": zw["changedAt"] if zw else None,
         "zwHeadline": zw.get("headline") if zw else None,
         "zwLatest": ((zw.get("extra") or {}).get("chronology") or [None])[0] if zw else None,
-        "kevIds": [k["id"] for k in v["kevs"]], "usnIds": [u["id"] for u in v["usns"]],
+        "kevIds": [k["id"] for k in v["kevs"]],
+        # the CVEs this entry owns (a later Zero Wire article drops ones an older one covered)
+        "cveIds": [c["id"] for c in p["cves"]], "usnIds": [u["id"] for u in v["usns"]],
         "msIds": [m["id"] for m in v["ms"]], "exploitedBy": exploited_by,
         "vcIds": [x["id"] for x in v["vcs"]], "vcLeadDays": vc_lead,
         "tnIds": [x["id"] for x in v["tns"]], "truenas": tn,

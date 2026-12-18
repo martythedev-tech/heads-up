@@ -27,7 +27,7 @@ Sources, each with its own colour on the page:
 
 - **Cloudflare**: [Zero Wire](https://radar.cloudflare.com/security/zero-wire) briefings (RSS, every 30 min)
 - **CISA**: the [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog (every 3 h)
-- **Ubuntu**: Security Notices and per-release fix status (hourly), rated by Ubuntu's own priority (via [OSV](https://osv.dev))
+- **Ubuntu**: Security Notices and per-release fix status (hourly), rated by Ubuntu's own priority (via [OSV](https://osv.dev)). The fix status comes from OSV's Ubuntu records (a fix in Ubuntu Pro counts as released); only CVEs Ubuntu hasn't triaged yet, which OSV doesn't have, are asked of Ubuntu's CVE tracker, which often hangs
 - **VulnCheck KEV** (optional, free Community token, every 6 h): exploited vulnerabilities beyond CISA's list, often days earlier, with citations. VulnCheck-only items go to For awareness unless there is a strong signal (VulnCheck's honeypots saw attacks, public exploit code, severity 9+, or Cloudflare/Microsoft flag it)
 - **Microsoft**: Patch Tuesday from the [Security Update Guide](https://msrc.microsoft.com/update-guide) (every 6 h): zero-days (exploited or publicly disclosed) and Critical or Important CVEs with proof-of-concept code on GitHub join the list; every CVE Microsoft fixed is marked
 - **TrueNAS**: [security advisories and impact statements](https://security.truenas.com/) from iXsystems (RSS, every 6 h). Pages from the last year join the list with TrueNAS's own impact rating, fix version and what to do; pages about wider CVEs (kernel, Samba, PHP, ...) are merged into the matching entry, so a CVSS 9.8 bug that TrueNAS rates Medium says so. A new "New TrueNAS security advisory" webhook event announces each new page once
@@ -71,7 +71,8 @@ FortiGate = "FortiGate, FortiOS"). Words match whole words in product names
 only (CISA/VulnCheck vendor and product, Microsoft product, Fortinet products,
 VMware products, Node.js, TrueNAS, Ubuntu packages, Cloudflare title and topics), never descriptions; a
 live preview shows what an entry would match. "Ubuntu" matches every Ubuntu
-notice, whether or not the package is installed. Matching entries are marked
+notice, whether or not the package is installed; with a release in its version
+box ("24.04", or "24.04, 22.04"), only notices that cover that release count. Matching entries are marked
 WE RUN and sorted first. While the list has entries the page starts with
 "Only what we run" on (each browser remembers if someone turns it off); a
 search, or picking a source, still shows everything. If attackers
@@ -143,7 +144,9 @@ scored an advisory for your Fortinet products 9 or more in the last 45 days.
 - **CISA trends**: newly exploited per month, most exploited vendors, most
   common weakness types
 - **Microsoft Patch Tuesday** (last three months): fixes, zero-days, criticals,
-  "exploitation more likely", what to patch first, by product and impact
+  "exploitation more likely", what to patch first (products on What we run
+  first, marked WE RUN, and "patched" when your patch month covers it), by
+  product and impact
 - **Internet attacks** ([Cloudflare Radar](https://radar.cloudflare.com),
   optional, needs a free read-only token): world map of where web and DDoS
   attacks come from and who they target, attack volume, attack routes,
@@ -152,7 +155,8 @@ scored an advisory for your Fortinet products 9 or more in the last 45 days.
   five networks (AS numbers) to watch; hijacks or leaks involving them are
   listed separately and can trigger a webhook
 
-Long tables show their first 10 rows with a **Show all** button. The source
+A row of buttons at the top jumps to each section and stays in view while you
+scroll, marking the section you're in. Long tables show their first 10 rows with a **Show all** button. The source
 row and "Only what we run" belong to the list, so the Charts tab hides them.
 
 Anyone who can reach the page can read it. Signed-in users mark items
@@ -300,6 +304,10 @@ choice of what to be told about:
   minutes by a separate watchdog). One message when it breaks, one when it
   recovers. The watchdog runs on the same server, so it can't report the server
   being off: to catch that, point an outside monitor at `/api/health`
+
+Tick **Only products on What we run** to get Act now, Patch soon, guidance and
+status alerts only for products on the What we run list (when the list is
+empty, everything is sent). The vendor announcements are sent as ticked.
 
 Nothing is sent for what already exists when Heads Up first starts. More than
 four alerts at once arrive as one summary. Webhook URLs are stored encrypted.
