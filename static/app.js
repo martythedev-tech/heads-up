@@ -373,6 +373,12 @@ function render() {
   $("#refresh").hidden = !data.user;
   $("#hooks-btn").hidden = data.user?.role !== "admin" || !data.webhooksAvailable;
   $("#inv-btn").hidden = !data.user;
+  const invCount = $("#inv-problems");
+  invCount.hidden = !data.inventoryProblems;
+  invCount.textContent = data.inventoryProblems || "";
+  $("#inv-btn").title = data.inventoryProblems
+    ? `${data.inventoryProblems} entr${data.inventoryProblems === 1 ? "y needs" : "ies need"} a look`
+    : "The products you use, so Heads Up can say what affects you";
   if ((hooksOpen || accountOpen || invOpen) && !data.user) closeDrawer();
   $("#version").textContent = `Heads Up ${data.version}`;
   if (openId) renderDrawer(openId, true);
@@ -956,12 +962,30 @@ async function loadInventory() {
   renderInventory();
 }
 
+// findings from invcheck.py: errors and warnings stand out, notes are quiet
+function invFindings(list) {
+  if (!list || !list.length) return "";
+  // \uFE0E: draw the symbols as text, not as colour emoji
+  const icon = { error: "✕", warning: "⚠\uFE0E", note: "•" };
+  return `<ul class="plain inv-checks">${list.map((f) =>
+    `<li class="inv-check ${f.level}"><span aria-hidden="true">${icon[f.level] || ""}</span> ${esc(f.text)}</li>`).join("")}</ul>`;
+}
+
+// entries with a warning or error first, so they're seen; the rest stay alphabetical
+function invSorted(list) {
+  const bad = (e) => ((invData.checks || {})[e.id] || []).some((f) => f.level !== "note");
+  return [...list.filter(bad), ...list.filter((e) => !bad(e))];
+}
+
 function invRow(e) {
   const n = invData.counts[e.name] || 0;
-  return `<div class="box inv-row">
+  const found = (invData.checks || {})[e.id] || [];
+  const bad = found.some((f) => f.level !== "note");
+  return `<div class="box inv-row${bad ? " has-problem" : ""}">
     <div><b>${esc(e.name)}</b>${e.version ? ` <span class="muted small">· ${esc(e.version)}</span>` : ""}
       <div class="chips">${e.terms.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>
       ${e.note ? `<div class="small">${esc(e.note)}</div>` : ""}
+      ${invFindings(found)}
       <div class="meta">${n ? `<b>${n}</b> open item${n === 1 ? "" : "s"} right now` : "Nothing open right now"} · added by ${esc(e.by)}</div></div>
     ${invData.canEdit ? `<div class="hook-actions"><button class="ghost" data-inv-edit="${e.id}">Edit</button>
       <button class="ghost danger" data-inv-del="${e.id}">${invConfirmDel === e.id ? "Click again to remove" : "Remove"}</button></div>` : ""}
@@ -978,6 +1002,7 @@ function invFormBox(e) {
     <p class="help small">Whole words, any case, matched against product names only (not descriptions). FortiGate shows up as <b>FortiOS</b> in Fortinet's and CISA's lists, so use “FortiGate, FortiOS”.</p>
     <div class="inv-preview" id="inv-preview"></div>
     <label>Versions we run (optional)<input name="version" maxlength="120" value="${esc(e.version || "")}" placeholder="e.g. 7.4.8 · 7.4.x for a mix · 2026-11 for Microsoft · 8.0 U3m for vCenter"></label>
+    <div id="inv-form-checks" aria-live="polite"></div>
     <div class="help small">When every version you run already has the fix, the item moves to Done by itself. What to enter:
       <ul class="plain help-list">
         <li><b>Microsoft</b>: the month you're patched through, e.g. <code>2026-12</code> once December's Patch Tuesday update is installed everywhere. Update it every month.</li>
@@ -1002,11 +1027,13 @@ function schedulePreview(form) {
     const terms = invTerms(form);
     const box = $("#inv-preview");
     if (!box) return;
-    if (!terms) { box.innerHTML = ""; return; }
+    if (!terms && !form.version.value.trim()) { box.innerHTML = ""; const c = $("#inv-form-checks"); if (c) c.innerHTML = ""; return; }
     // the version counts too: items it already has the fix for are Done, not open
-    const r = await post("/api/inventory/preview", { terms, name: form.name.value, version: form.version.value });
+    const r = await post("/api/inventory/preview", { id: invForm?.id, terms, name: form.name.value, version: form.version.value });
     const j = await r.json().catch(() => ({ count: 0, fixed: 0, examples: [] }));
     if (!$("#inv-preview")) return;
+    const checks = $("#inv-form-checks");
+    if (checks) checks.innerHTML = invFindings(j.checks);
     const fixed = j.fixed ? ` <span class="muted">${j.fixed} more ${j.fixed === 1 ? "is" : "are"} already fixed in the version you run (Done).</span>` : "";
     box.innerHTML = j.count
       ? `Matches <b>${j.count}</b> open item${j.count === 1 ? "" : "s"} right now:${fixed}<ul>${j.examples.map((x) => `<li><span class="muted">${esc(GROUPS[x.group]?.title || x.group)}:</span> ${esc(x.title)}</li>`).join("")}</ul>`
@@ -1025,7 +1052,7 @@ function renderInventory() {
     </div>
     <div class="d-body">
       ${invForm ? invFormBox(invForm) : ""}
-      ${list.map(invRow).join("") || (invForm ? "" : `<div class="box empty">Nothing on the list yet.</div>`)}
+      ${invSorted(list).map(invRow).join("") || (invForm ? "" : `<div class="box empty">Nothing on the list yet.</div>`)}
       ${invForm || !invData.canEdit ? "" : `<button class="primary add-hook" id="inv-add">Add a product</button>`}
     </div>`;
   drawer.hidden = false;
@@ -1042,7 +1069,12 @@ function renderInventory() {
       const r = await post("/api/inventory/save", { id: invForm.id, name: form.name.value, terms: invTerms(form),
         version: form.version.value, note: form.note.value });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { $("#inv-err").textContent = j.error || "Couldn't save"; return; }
+      if (!r.ok) {
+        // version errors are already listed under the version box
+        $("#inv-err").textContent = j.errors ? "Can't save yet: fix the version (see the red line under it)." : (j.error || "Couldn't save");
+        if (j.errors) form.version.focus();
+        return;
+      }
       invForm = null;
       await Promise.all([loadInventory(), load()]);
       toast("Saved");

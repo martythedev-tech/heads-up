@@ -112,6 +112,21 @@ affected"); inside one says what to upgrade to. When the record can't tell,
 the version is a note. Editing the list doesn't
 send webhook alerts for the entries it moves.
 
+Each entry is **checked as you type** (and again on the saved list), against
+data Heads Up already has. A version that can't be read the way its source
+needs it can't be saved: Windows "11" instead of a patch month, a month that
+hasn't happened, an Ubuntu release like "24.0.4" ("did you mean 24.04?"), a
+Node.js line that doesn't exist, a Fortinet/TrueNAS/VMware version with no
+version number in it. Likely mistakes are warnings you can save past: a
+Fortinet or TrueNAS version newer than any the vendor's advisories name (a
+typo there could close items as fixed), a release line they never mention, a
+Microsoft patch month older than the newest Patch Tuesday, an entry whose
+words match nothing but look like a product in the feeds ("did you mean
+Grafana?"), and the same word on two entries. Notes say when a version is only
+kept as a note and, from the CVE records, what the product is called there
+(Apple: "macOS", "iOS and iPadOS", ...). Entries with a warning or an error are
+listed first, and their number shows on the What we run button.
+
 Not yet exploited items move to **Patch soon** when they are critical, rated
 critical by Ubuntu, likely to be exploited, publicly disclosed by Microsoft,
 a Critical or Important Microsoft fix with unverified exploit code on GitHub,

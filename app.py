@@ -38,6 +38,7 @@ import search as SR
 import truenas as TN
 import fortinet as FN
 import inventory as INV
+import invcheck as IC
 import vulncheck as VC
 import vmware as VM
 import vmsa as VMSA
@@ -49,7 +50,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.26.1"
+VERSION = "0.27.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -952,6 +953,8 @@ async def api_state(request):
         "canSignIn": request.app["users"].count() > 0, "releases": UBUNTU_RELEASES,
         "fortinetProducts": FN.PRODUCTS,
         "inventoryCount": request.app["db"].execute("SELECT COUNT(*) FROM inventory").fetchone()[0],
+        # entries with a warning or error, for the count on the What we run button (signed in only)
+        "inventoryProblems": inventory_problems(request.app["db"]) if user else 0,
         "webhooksAvailable": request.app["hooks"].box is not None,
         **state,
     })
@@ -1191,8 +1194,30 @@ async def api_inventory(request):
     for v in build_state(db)["vulns"]:
         for name in v["ours"]:
             counts[name] = counts.get(name, 0) + (v["group"] != "done")
-    return web.json_response({"entries": INV.entries(db), "counts": counts, "canEdit": user["role"] == "admin",
-                              "suggestions": INV.suggestions(items)})
+    entries = INV.entries(db)
+    checks = IC.all_checks(db, entries)
+    return web.json_response({"entries": entries, "counts": counts, "canEdit": user["role"] == "admin",
+                              "suggestions": INV.suggestions(items), "checks": checks,
+                              "problems": IC.problems(checks)})
+
+
+def inventory_problems(db):
+    try:
+        return IC.problems(IC.all_checks(db, INV.entries(db)))
+    except Exception as e:   # the checks are advice; never let them break the page
+        log(f"inventory checks failed: {e!r}")
+        return 0
+
+
+def draft_findings(db, body):
+    """The checks for an entry as typed in the form (the same cleaning as INV.save)."""
+    raw = body.get("terms")
+    terms = [INV.clean(t, 40) for t in (raw if isinstance(raw, list) else str(raw or "").split(","))]
+    name = INV.clean(body.get("name"), 60)
+    draft = {"id": str(body.get("id") or ""), "name": name,
+             "terms": [t for t in terms if len(t) >= 2][:INV.MAX_TERMS] or [name],
+             "version": INV.clean(body.get("version"), 120)}
+    return IC.check(draft, IC.context(db), INV.entries(db))
 
 
 def inventory_changed(app):
@@ -1203,8 +1228,14 @@ def inventory_changed(app):
 
 async def api_inventory_save(request):
     user = need_admin(request)
+    body = await request.json()
+    # versions that can't be read the way this product's source needs them are refused;
+    # warnings are shown in the form but don't stop the save
+    errs = IC.errors(draft_findings(request.app["db"], body))
+    if errs:
+        return web.json_response({"error": " ".join(errs), "errors": errs}, status=400)
     try:
-        eid = INV.save(request.app["db"], await request.json(), user["name"])
+        eid = INV.save(request.app["db"], body, user["name"])
     except INV.InventoryError as e:
         return web.json_response({"error": str(e)}, status=400)
     inventory_changed(request.app)
@@ -1224,11 +1255,13 @@ async def api_inventory_preview(request):
     body = await request.json()
     raw = body.get("terms")
     terms = [t.strip() for t in (raw if isinstance(raw, list) else str(raw or "").split(",")) if len(t.strip()) >= 2][:INV.MAX_TERMS]
+    db = request.app["db"]
+    checks = draft_findings(db, body) if (terms or body.get("version")) else []
     if not terms:
-        return web.json_response({"count": 0, "examples": []})
+        return web.json_response({"count": 0, "examples": [], "checks": checks})
     draft = {"name": str(body.get("name") or "draft")[:60] or "draft", "terms": terms,
              "version": str(body.get("version") or "")[:120]}
-    return web.json_response(inventory_preview(request.app["db"], draft))
+    return web.json_response({**inventory_preview(db, draft), "checks": checks})
 
 
 def inventory_preview(db, draft):
