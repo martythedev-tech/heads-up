@@ -182,25 +182,27 @@ h1 { font-size: 16px; margin: 0; letter-spacing: -0.01em; }
 .badge.ubu { background: var(--src-ubu-bg); color: var(--src-ubu); }
 .badge .detail { font-weight: 500; opacity: 0.9; }
 
-/* summary = the groups */
-.summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 12px; }
+/* summary = the groups: one hairline strip like the source row; the explanations are the
+   group headings' (and the tooltips), so the strip only carries the numbers */
+.summary { display: flex; margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .sum {
-  text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 12px 14px; box-shadow: var(--shadow); position: relative; overflow: hidden;
-  display: flex; flex-direction: column; justify-content: flex-start;
+  flex: 1; display: flex; align-items: baseline; gap: 8px; padding: 9px 16px; min-width: 0;
+  text-align: left; background: transparent; border: 0; border-radius: 0; box-shadow: none; position: relative;
 }
-.sum::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--faint); }
+.sum + .sum { border-left: 1px solid var(--line); }
+.sum::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: transparent; }
 .sum.g-act::before { background: var(--crit); }
 .sum.g-soon::before { background: var(--high); }
 .sum.g-aware::before { background: var(--line-strong); }
 .sum.g-done::before { background: var(--ok); }
-.sum:hover { border-color: var(--line-strong); }
-.sum .n { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; letter-spacing: -0.02em; }
+.sum.zero::before { opacity: 0.35; }
+.sum:hover { background: var(--panel-2); }
+.sum .n { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; letter-spacing: -0.02em; }
 .sum.g-act .n { color: var(--crit); }
 .sum.g-soon .n { color: var(--high); }
 .sum.g-done .n { color: var(--ok); }
-.sum .t { font-weight: 600; margin-top: 2px; }
-.sum .d { font-size: 12px; color: var(--muted); }
+.sum .t { font-weight: 600; font-size: 13.5px; white-space: nowrap; }
+.sum .d { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sum.zero .n { color: var(--faint); }
 
 /* groups */
@@ -472,10 +474,13 @@ svg.chart .grid { stroke: var(--line); stroke-width: 1; }
 .land { stroke: var(--panel); stroke-width: 0.6; }
 .land:hover { stroke: var(--text); stroke-width: 1.2; }
 .map { max-height: 520px; }
-.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 14px; }
-.stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
-.stat .n { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.stat .t { font-weight: 600; margin-top: 2px; }
+/* a row of figures = one hairline panel with dividers, like the list's summary strip */
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin-bottom: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.stat { padding: 10px 16px; min-width: 0; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat .n { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.2; }
+.stat .t { font-weight: 600; font-size: 13.5px; margin-top: 1px; }
 .stat .d { font-size: 12px; color: var(--muted); }
 .stat.warn .n { color: var(--high); }
 .stat.good .n { color: var(--ok); }

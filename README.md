@@ -155,6 +155,8 @@ scored an advisory for your Fortinet products 9 or more in the last 45 days.
   five networks (AS numbers) to watch; hijacks or leaks involving them are
   listed separately and can trigger a webhook
 
+On the list, the four groups are one slim strip at the top (number and a
+few words each; hover for the full explanation, click to jump to the group).
 A row of buttons at the top jumps to each section and stays in view while you
 scroll, marking the section you're in. Long tables show their first 10 rows with a **Show all** button. The source
 row and "Only what we run" belong to the list, so the Charts tab hides them.

@@ -20,10 +20,10 @@ const SOURCES = {
   ex: { name: "Exploit code", what: "Public attack code: Metasploit modules, Exploit-DB and proof-of-concepts on GitHub.", feeds: ["exploits", "poc"], url: "https://www.exploit-db.com", stale: 26 * 3600 },
 };
 const GROUPS = {
-  act: { title: "Act now", explain: "Attackers are using these. Check whether you run them, then patch.", cls: "g-act" },
-  soon: { title: "Patch soon", explain: "Critical, but not confirmed as being exploited yet.", cls: "g-soon" },
-  aware: { title: "For awareness", explain: "Exploited over 2 weeks ago, reference briefings, and high-priority Ubuntu updates.", cls: "g-aware" },
-  done: { title: "Done", explain: "Marked Patched or Not affected.", cls: "g-done" },
+  act: { title: "Act now", explain: "Attackers are using these. Check whether you run them, then patch.", short: "being exploited", cls: "g-act" },
+  soon: { title: "Patch soon", explain: "Critical, but not confirmed as being exploited yet.", short: "critical, not exploited yet", cls: "g-soon" },
+  aware: { title: "For awareness", explain: "Exploited over 2 weeks ago, reference briefings, and high-priority Ubuntu updates.", short: "older or reference", cls: "g-aware" },
+  done: { title: "Done", explain: "Marked Patched or Not affected.", short: "patched or not affected", cls: "g-done" },
 };
 
 let data = null;
@@ -281,7 +281,7 @@ function renderSources() {
 function renderSummary(byGroup) {
   $("#summary").innerHTML = Object.entries(GROUPS).map(([k, g]) => {
     const n = byGroup[k].length;
-    return `<button class="sum ${g.cls} ${n ? "" : "zero"}" data-jump="${k}"><div class="n">${n}</div><div class="t">${g.title}</div><div class="d">${g.explain}</div></button>`;
+    return `<button class="sum ${g.cls} ${n ? "" : "zero"}" data-jump="${k}" title="${esc(g.explain)}"><span class="n">${n}</span><span class="t">${g.title}</span><span class="d">${esc(g.short)}</span></button>`;
   }).join("");
 }
 
