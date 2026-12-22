@@ -9,7 +9,7 @@
 <script src="/static/app.js" defer></script>
 <script src="/static/charts.js" defer></script>
 </head>
-<body>
+<body class="locked">
 <header class="top">
   <div class="top-in">
     <div class="brand">
@@ -63,12 +63,11 @@
 <dialog id="login">
   <form id="login-form">
     <h3>Sign in</h3>
-    <p class="muted small">Anyone can read this page. Signing in lets you mark items as Investigating, Not affected or Patched. Ask an admin for an account.</p>
+    <p class="muted small">Heads Up shows what we run and what isn't patched yet, so it's for signed-in people only. Ask an admin for an account.</p>
     <label>Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32"></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
     <p class="err" id="login-err"></p>
     <div class="actions">
-      <button type="button" class="ghost" id="login-cancel">Cancel</button>
       <button type="submit" value="ok" class="primary">Sign in</button>
     </div>
   </form>

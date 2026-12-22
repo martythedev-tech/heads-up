@@ -151,6 +151,7 @@ function searchStored() {
     let answer;
     try {
       const r = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      if (r.status === 401) return load();
       answer = r.ok ? await r.json() : { failed: true };
     } catch {
       answer = { failed: true };
@@ -749,7 +750,9 @@ function renderDrawer(id, keepScroll) {
 
 async function loadHistory(id) {
   try {
-    const rows = await (await fetch(`/api/history/${encodeURIComponent(id)}`)).json();
+    const r = await fetch(`/api/history/${encodeURIComponent(id)}`);
+    if (r.status === 401) return load();
+    const rows = await r.json();
     const el = $("#tri-hist");
     if (el && openId === id) el.innerHTML = rows.slice(0, 8).map((r) =>
       `<li>${new Date(r.at * 1000).toLocaleString()}: <b>${esc(r.by)}</b> set ${esc(STATE_LABEL[r.state])}${r.note ? `, “${esc(r.note.slice(0, 120))}”` : ""}</li>`).join("");
@@ -776,7 +779,8 @@ async function saveTriage(id) {
   const state = $("#tri-seg button.on")?.dataset.state || "untriaged";
   const note = $("#tri-note").value;
   const r = await post("/api/triage", { id, state, note });
-  if (!r.ok) return toast(r.status === 401 ? "Signed out. Sign in again" : "Couldn't save");
+  if (r.status === 401) return load();
+  if (!r.ok) return toast("Couldn't save");
   const it = data.items.find((i) => i.id === id);
   it.triage = await r.json();
   toast(`Marked ${STATE_LABEL[state]}`);
@@ -1367,11 +1371,26 @@ function post(url, body) {
   return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
+// Nothing shows until someone signs in. A 401 from any request (never signed in,
+// session ran out, signed out) lands here; the link's #item survives for after.
+function lock() {
+  data = null;
+  openId = hooksOpen = accountOpen = invOpen = false;
+  $("#drawer").hidden = true;
+  $("#drawer").innerHTML = "";
+  $("#scrim").hidden = true;
+  for (const id of ["#groups", "#charts", "#summary", "#sources", "#cve-checks", "#filter-bar"]) $(id).innerHTML = "";
+  document.body.classList.add("locked");
+  if (!$("#login").open) openLogin();
+}
+
 async function load() {
   try {
     const r = await fetch("/api/state");
+    if (r.status === 401) return lock();
     if (!r.ok) throw new Error(r.status);
     data = await r.json();
+    document.body.classList.remove("locked");
     render();
     if (typeof tab !== "undefined" && tab === "charts") loadCharts();
     if (!openId && location.hash.length > 1) {
@@ -1402,7 +1421,11 @@ function openLogin() {
   (($("#login-form").username.value && $("#login-form").password) || $("#login-form").username).focus();
 }
 
-$("#login-cancel").onclick = () => $("#login").close();
+// The sign-in screen is the whole page until it succeeds: Escape doesn't close it.
+// Chromium lets a page refuse the first Escape only after a click or key press,
+// so if it closes anyway while signed out, it opens again.
+$("#login").addEventListener("cancel", (e) => e.preventDefault());
+$("#login").addEventListener("close", () => { if (document.body.classList.contains("locked")) openLogin(); });
 $("#login-form").addEventListener("submit", async (e) => {
   // Enter in either field and the Sign in button both land here.
   e.preventDefault();
@@ -1415,6 +1438,7 @@ $("#login-form").addEventListener("submit", async (e) => {
   }
   try { localStorage.setItem("hu.username", f.username.value.trim().toLowerCase()); } catch {}
   f.password.value = "";
+  document.body.classList.remove("locked");
   $("#login").close();
   await load();
   toast("Signed in");

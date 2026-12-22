@@ -51,7 +51,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.28.1"
+VERSION = "0.29.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -870,6 +870,10 @@ def need_admin(request):
 
 # --- web ------------------------------------------------------------------------
 
+# Everything else under /api/ needs a signed-in user: the list says what we run
+# and what isn't patched yet, which is a map for anyone on the network.
+OPEN_API = {"/api/login", "/api/logout", "/api/health"}
+
 SECURITY_HEADERS = {
     "Content-Security-Policy": ("default-src 'self'; img-src 'self' data:; style-src 'self'; "
                                 "script-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
@@ -889,6 +893,8 @@ async def guard(request, handler):
             origin is not None and origin.split("://", 1)[-1] == request.host
         if not ok:
             raise web.HTTPForbidden(text="Bad origin")
+    if request.path.startswith("/api/") and request.path not in OPEN_API:
+        request["user"] = need_user(request)
     resp = await handler(request)
     for k, v in SECURITY_HEADERS.items():
         resp.headers.setdefault(k, v)
@@ -998,9 +1004,10 @@ async def api_state(request):
 
 
 async def api_health(request):
-    """For the watchdog or an outside monitor: small, and touches the database."""
+    """For the watchdog or an outside monitor: small, and touches the database.
+    Open without signing in, so it says nothing but whether fetching runs."""
     request.app["db"].execute("SELECT 1").fetchone()
-    return web.json_response({"ok": True, "version": VERSION,
+    return web.json_response({"ok": True,
                               "lastFetch": max(request.app["fetcher"].last_run.values(), default=None)})
 
 

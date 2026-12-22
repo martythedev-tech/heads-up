@@ -161,9 +161,14 @@ A row of buttons at the top jumps to each section and stays in view while you
 scroll, marking the section you're in. Long tables show their first 10 rows with a **Show all** button. The source
 row and "Only what we run" belong to the list, so the Charts tab hides them.
 
-Anyone who can reach the page can read it. Signed-in users mark items
-**Investigating**, **Not affected** or **Patched** with a note; every change is
-logged under their name.
+Nothing shows until you sign in: the list says what you run and what isn't
+patched yet, which would be a head start for anyone on the network looking for
+a way in. An admin creates an account for everyone who should see it (Members
+can read and set statuses; Admins also manage users, webhooks and settings).
+Signed-in users mark items **Investigating**, **Not affected** or **Patched**
+with a note; every change is logged under their name. Links in chat alerts open
+the item after signing in. Only `/api/health` (is it fetching), the sign-in
+itself and the `ca.crt` download work without an account.
 
 ## First-time install
 
@@ -259,10 +264,9 @@ see it on every visit.
 
 ### 2. Sign in
 
-1. Open **`https://SERVER_NAME:9443`**.
-2. Click **Sign in** (top right).
-3. Username **`admin`**, and the password from step 3 of the install.
-4. Press **Enter** or click **Sign in**. Your name replaces the Sign in button.
+1. Open **`https://SERVER_NAME:9443`**. The page opens on the sign-in box.
+2. Username **`admin`**, and the password from step 3 of the install.
+3. Press **Enter** or click **Sign in**.
 
 ### 3. Change the admin password (if it was generated)
 
@@ -402,7 +406,7 @@ off). Other users' passwords are reset from the Users panel.
 
 ### Troubleshooting
 
-- **Clicking Sign in does nothing:** reload once with **Ctrl+Shift+R**
+- **Clicking Sign in does nothing, or the page is blank behind the sign-in box after signing in:** reload once with **Ctrl+Shift+R**
   (**Cmd+Shift+R** on a Mac) so the browser drops an old copy of the page.
 - **"Wrong username or password":** check the password (usernames aren't
   case-sensitive). After 8 wrong tries, sign-in from that computer pauses for

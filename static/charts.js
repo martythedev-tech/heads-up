@@ -29,13 +29,14 @@ function showTab(name) {
 async function loadCharts() {
   try {
     const [c, w] = await Promise.all([
-      fetch("/api/charts").then((r) => r.json()),
+      fetch("/api/charts").then((r) => { if (r.status === 401) throw new Error("401"); return r.json(); }),
       world ? Promise.resolve(world) : fetch("/static/world.json").then((r) => r.json()),
     ]);
     chartsData = c;
     world = w;
     renderCharts();
-  } catch {
+  } catch (e) {
+    if (e.message === "401") return load();
     $("#charts").innerHTML = `<div class="box empty">Couldn't load the charts.</div>`;
   }
 }

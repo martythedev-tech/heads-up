@@ -224,15 +224,25 @@ async def accounts():
     return a, m
 
 
-async def anonymous():
+async def anonymous(member):
     anon = C()
-    st, state = await anon.get("/api/state")
-    check("anyone can read the page data", st == 200 and state["user"] is None, st)
-    st, _ = await anon.get("/api/charts")
-    check("anyone can read charts", st == 200, st)
+    for path in ("/api/state", "/api/charts", "/api/search?q=microsoft", "/api/history/x"):
+        st, _ = await anon.get(path)
+        check(f"anonymous can't read {path}", st == 401, st)
+    for path in ("/api/nope", "/api/state/"):
+        st, _ = await anon.get(path)
+        check(f"anonymous gets 401, not a hint, for {path}", st == 401, st)
     st, h = await anon.get("/api/health")
-    check("anyone can read health", st == 200 and h["ok"] is True and h["version"] == app.VERSION, h)
-    check("health gives away nothing else", set(h) == {"ok", "version", "lastFetch"}, h)
+    check("anyone can read health", st == 200 and h["ok"] is True, h)
+    check("health gives away nothing else", set(h) == {"ok", "lastFetch"}, h)
+    async with aiohttp.ClientSession() as raw:
+        for path in ("/", "/static/app.js", "/ca.crt"):
+            async with raw.get(B + path) as r:
+                # the dev server has no CA file (404); what matters is no sign-in wall
+                check(f"{path} loads signed out (sign-in screen, CA download)",
+                      r.status == 200 or (path == "/ca.crt" and r.status == 404), r.status)
+    st, state = await member.get("/api/state")
+    check("a signed-in member reads the page data", st == 200 and state["user"]["role"] == "member", st)
     for path in ("/api/users", "/api/webhooks", "/api/settings", "/api/inventory"):
         st, _ = await anon.get(path)
         check(f"anonymous can't read {path}", st == 401, st)
@@ -398,8 +408,7 @@ async def settings(admin):
     await admin.post("/api/settings/watch", {"asns": ""})
 
 
-async def search():
-    anon = C()
+async def search(anon):
     for q in ("a", "x" * 500):
         st, body = await anon.get(f"/api/search?q={q}")
         check(f"search: odd input {q[:5]!r}", st == 200 and body["results"] == [], (st, str(body)[:80]))
@@ -410,7 +419,6 @@ async def search():
     check("search: says when it's on the main list", (await anon.get("/api/search?q=CVE-2026-50000"))[1]["onMain"] is True)
     _, body = await anon.get("/api/search?q=CVE-2099-99999")
     check("search: unknown CVE goes to NVD", "nvd" in body and body["nvd"]["id"] == "CVE-2099-99999", body)
-    await anon.close()
 
 
 async def restart_keeps_everything(admin):
@@ -472,12 +480,12 @@ async def main():
         check("server starts and reports healthy", health["ok"] is True, health)
         check("no fetching yet means no last fetch", health["lastFetch"] is None, health)
         admin, member = await accounts()
-        state = await anonymous()
+        state = await anonymous(member)
         vid = await statuses(member, state)
         await what_we_run(admin)
         await webhooks(admin)
         await settings(admin)
-        await search()
+        await search(member)
         await alerts(admin, member, vid)
         await restart_keeps_everything(admin)
         await last_admin(admin)
