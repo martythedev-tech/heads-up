@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+    <channel>
+        <title>Node.js Blog: Vulnerability Reports</title>
+        <link>https://nodejs.org/en</link>
+        <description></description>
+        <lastBuildDate>Tue, 22 Dec 2026 17:11:42 GMT</lastBuildDate>
+        <docs>https://validator.w3.org/feed/docs/rss2.html</docs>
+        <generator>https://github.com/jpmonette/feed</generator>
+        <language>en</language>
+        <item xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <title><![CDATA[Node.js 26.15.1 fixes a critical vulnerability in JSON.parse]]></title>
+            <link>https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability</link>
+            <guid isPermaLink="false">/blog/vulnerability/december-2026-json-parse-vulnerability?1797465600000</guid>
+            <pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate>
+            <dc:creator>The Node.js Project</dc:creator>
+        </item>
+        <item xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <title><![CDATA[Wednesday, December 9, 2026 Security Releases]]></title>
+            <link>https://nodejs.org/en/blog/vulnerability/december-2026-security-releases</link>
+            <guid isPermaLink="false">/blog/vulnerability/december-2026-security-releases?1796774400000</guid>
+            <pubDate>Wed, 09 Dec 2026 00:00:00 GMT</pubDate>
+            <dc:creator>The Node.js Project</dc:creator>
+        </item>
+        <item xmlns:dc="http://purl.org/dc/elements/1.1/">
+            <title><![CDATA[Wednesday, November 11, 2026 Security Releases]]></title>
+            <link>https://nodejs.org/en/blog/vulnerability/november-2026-security-releases</link>
+            <guid isPermaLink="false">/blog/vulnerability/november-2026-security-releases?1794355200000</guid>
+            <pubDate>Wed, 11 Nov 2026 00:00:00 GMT</pubDate>
+            <dc:creator>The Node.js Project</dc:creator>
+        </item>
+    </channel>
+</rss>

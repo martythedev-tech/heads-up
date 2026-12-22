@@ -1,0 +1,92 @@
+<article><h1>Node.js 26.15.1 fixes a critical vulnerability in JSON.parse</h1><section><div class="mLkwoq_avatarGroup mLkwoq_medium"><span class="j-1Igq_avatar j-1Igq_medium cursor-pointer" data-state="closed"><a href="https://github.com/nodejs" target="_blank" class="j-1Igq_wrapper"><span class="j-1Igq_item j-1Igq_medium">TNJP</span></a></span></div><p>The Node.js Project</p></section><div class="pL4wLa_root pL4wLa_vulnerability"><div class="pL4wLa_container" aria-hidden="true">Node.js 26.15.1 fixes a critical vulnerability in JSON.parse</div></div><h2 id="summary"><a href="#summary">Summary</a></h2>
+<p>Node.js 26.15.1 fixes a critical memory corruption vulnerability in
+<code>JSON.parse()</code> that affects every earlier release of the 26.x line.</p>
+<p><code>JSON.parse()</code> is implemented by V8, the JavaScript engine that Node.js bundles.
+The V8 team had already fixed this issue upstream. Node.js 26.15.1 brings that
+fix to the 26.x line.</p>
+<p><strong>Node.js 24 and 22 are not affected.</strong> They ship older V8 versions that do
+not contain the affected code, and no action is needed on those lines.</p>
+<p>A remote, unauthenticated attacker who can send JSON to a Node.js 26
+application can crash the process and, as demonstrated to the project, run
+arbitrary code on the server.</p>
+<p><strong>If you run Node.js 26, upgrade to 26.15.1 or later.</strong></p>
+<h2 id="why-this-is-announced-after-the-release"><a href="#why-this-is-announced-after-the-release">Why this is announced after the release</a></h2>
+<p>The fix shipped in Node.js 26.15.1, a regular release, on December 17th.
+The full security impact was confirmed by the project only after that release
+was prepared. We are publishing this notice so that users treat 26.15.1 as a
+security update and do not postpone it.</p>
+<h2 id="about-the-timing"><a href="#about-the-timing">About the timing</a></h2>
+<p>We are sorry about the timing of this announcement. The project does not usually
+publish security patches on a Thursday or a Friday, nor close to holidays, so
+that teams have time to plan and apply the update.</p>
+<p>This vulnerability is rated critical, so it did not follow our regular security
+release schedule. We decided that making the fix and this notice available
+right away was better for users than waiting for a more convenient date.</p>
+<h2 id="details"><a href="#details">Details</a></h2>
+<h3 id="memory-corruption-in-jsonparse-on-malformed-input-cve-2026-143945---critical"><a href="#memory-corruption-in-jsonparse-on-malformed-input-cve-2026-143945---critical">Memory corruption in <code>JSON.parse()</code> on malformed input (CVE-2026-143945) - (Critical)</a></h3>
+<p>When <code>JSON.parse()</code> rejects certain deeply nested, malformed documents, the JSON
+parser in V8 14.6, the version bundled with Node.js 26, leaves internal state
+in an inconsistent condition. The call throws
+a <code>SyntaxError</code> as expected, but the process continues to run with corrupted
+memory.</p>
+<p>Catching the error does not help. An application that wraps <code>JSON.parse()</code> in
+<code>try</code>/<code>catch</code>, or that relies on a framework&#x27;s JSON body parser, is still
+affected.</p>
+<p>Impact:</p>
+<ul>
+<li>Denial of service: the process crashes.</li>
+<li>Remote code execution: a working exploit against an official Node.js 26.15.0
+binary running a minimal HTTP application was reported to the project and
+reproduced by the Node.js security team.</li>
+</ul>
+<p>Conditions for remote code execution:</p>
+<p>The exploit reported to the project does not work against every application.
+In our tests it needed all of the following:</p>
+<ul>
+<li>An endpoint that sends the parsed JSON back in its response, as is or wrapped
+in another object, so that the attacker controls the size of the response.</li>
+<li>The exact Node.js binary the exploit was written for. It has to be adapted
+for any other build.</li>
+<li>A connection that reaches Node.js without an HTTP reverse proxy in between.
+With nginx in front of the application, the exploit did not work.</li>
+</ul>
+<p>These conditions describe the exploit we received and are not a guarantee.
+Applications that do not meet them, including those behind nginx, can still be
+crashed, and other ways to exploit the same memory corruption may exist.
+Upgrading is the only fix.</p>
+<p>Affected versions:</p>
+<ul>
+<li>Node.js 27 alpha releases up to 27.0.0-alpha.0.3.0 are affected. The fix is available in 27.0.0-alpha.0.4.0.</li>
+<li>Node.js 26, up to 26.15.0, is affected. The fix is available in 26.15.1.</li>
+<li>Node.js 24 is <strong>not</strong> affected.</li>
+<li>Node.js 22 is <strong>not</strong> affected.</li>
+</ul>
+<p>The fix is a backport of the upstream V8 change
+(<a href="https://chromium.googlesource.com/v8/v8/+/c00d450dc6098c50b94569ec8ae8a5c0ca77cb7f">c00d450dc609</a>),
+landed in <a href="https://github.com/nodejs/node/pull/68338">#68338</a>.</p>
+<p>Thanks to Tyler Nighswander in collaboration with Claude and
+Anthropic Research for reporting this vulnerability, and to
+the V8 team for fixing it.</p>
+<h2 id="downloads-and-release-details"><a href="#downloads-and-release-details">Downloads and release details</a></h2>
+<ul>
+<li><a href="https://nodejs.org/en/blog/release/v26.15.1">Node.js 26.15.1</a></li>
+<li><a href="https://nodejs.org/en/blog/release/v27.0.0-alpha.0.4.0">Node.js 27.0.0-alpha.0.4.0</a></li>
+</ul>
+<h2 id="recommended-action"><a href="#recommended-action">Recommended action</a></h2>
+<ol>
+<li>Check your version with <code>node --version</code>.</li>
+<li>If it reports any <code>v26.x.x</code> version below <code>v26.15.1</code>, upgrade now.</li>
+<li>Restart every Node.js process after upgrading, including long-running
+services and containers built from older base images.</li>
+</ol>
+<h2 id="contact-and-future-updates"><a href="#contact-and-future-updates">Contact and future updates</a></h2>
+<p>The current Node.js security policy can be found at
+<a href="https://nodejs.org/en/security/">https://nodejs.org/en/security/</a>. Please
+follow the process outlined in
+<a href="https://github.com/nodejs/node/security/policy">https://github.com/nodejs/node/security/policy</a>
+if you wish to report a vulnerability in Node.js.</p>
+<p>Subscribe to the low-volume announcement-only nodejs-sec mailing list at
+<a href="https://groups.google.com/forum/#!forum/nodejs-sec">https://groups.google.com/forum/#!forum/nodejs-sec</a>
+to stay up to date on security vulnerabilities and security-related releases of
+Node.js and the projects maintained in the
+<a href="https://github.com/nodejs">nodejs GitHub organization</a>.</p><div class="max-ml:grid-cols-1 mt-4 grid w-full grid-cols-2 gap-4"><div></div><a class="A9kfJq_crossLink" href="/en/blog/vulnerability/december-2026-security-releases"><span class="A9kfJq_header A9kfJq_reverse">Next</span><span class="A9kfJq_content A9kfJq_reverse">Wednesday, December 9, 2026 Security Releases</span></a></div></article>

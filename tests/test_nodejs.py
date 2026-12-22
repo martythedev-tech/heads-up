@@ -10,7 +10,7 @@ import search as SR  # noqa: E402
 
 PAGES = {n: (helpers.FIXTURES / f"nodejs-{n}.html").read_text()
          for n in ("december-2026", "november-2026", "october-2026", "june-2026", "december-2025", "march-2026",
-                   "hashdos", "upcoming")}
+                   "hashdos", "upcoming", "json-parse-2026")}
 FEED = (helpers.FIXTURES / "nodejs-feed.xml").read_text()
 SCHEDULE = json.loads((helpers.FIXTURES / "nodejs-schedule.json").read_text())
 BASE = "https://nodejs.org/en/blog/vulnerability/"
@@ -113,6 +113,31 @@ def test_feed():
     feed = N.parse_feed(FEED)
     assert feed[0] == ("november-2026-security-releases", BASE + "november-2026-security-releases", "2026-11-11")
     assert len(feed) == 12
+
+
+def test_feed_items_with_attributes():
+    # since 2026-12-17 every <item> carries xmlns:dc="..."; a bare-<item> match read nothing
+    feed = N.parse_feed((helpers.FIXTURES / "nodejs-feed-2026-12.xml").read_text())
+    assert [f[0] for f in feed] == ["december-2026-json-parse-vulnerability", "december-2026-security-releases",
+                                    "november-2026-security-releases"]
+    assert feed[0][2] == "2026-12-17"
+
+
+def test_out_of_band_notice_and_lines_named_not_affected():
+    # "Node.js 26.15.1 fixes a critical vulnerability in JSON.parse": a one-issue notice, not a
+    # "Security Releases" page; "Node.js 24 is <strong>not</strong> affected" must not count 24
+    slug = "december-2026-json-parse-vulnerability"
+    r = N.parse(PAGES["json-parse-2026"], slug, BASE + slug, "2026-12-17")
+    assert (r["published"], r["status"], r["highest"]) == ("2026-12-17", "released", "critical")
+    assert r["cves"] == ["CVE-2026-143945"] and r["fixes"]["26"] == "26.15.1"
+    assert [i["lines"] for i in r["issues"]] == [[27, 26]]
+    N.save(fresh(), r)
+    db = app.db_open()
+    db.execute("INSERT OR REPLACE INTO meta VALUES('nodejs_schedule', ?)", (json.dumps(SCHEDULE),))
+    got = N.info(db.execute("SELECT * FROM nodejs WHERE slug=?", (slug,)).fetchone(), SCHEDULE)
+    assert states(got, "24.22.3") == [("24.22.3", "notaffected", None)]   # Resy's Node.js
+    assert states(got, "26.15.0") == [("26.15.0", "upgrade", "26.15.1")]
+    assert states(got, "26.15.1") == [("26.15.1", "fixed", "26.15.1")]
 
 
 # --- reading -------------------------------------------------------------------------

@@ -36,7 +36,7 @@ ITEM_DAYS = 365            # releases this recent are on the list
 RECHECK_DAYS = 30          # releases this recent are read again once a day (pages get updates)
 RECHECK_EVERY = 86400
 SCHEDULE_EVERY = 86400
-PARSER = 3                 # bump when parse() changes what it reads: every stored release is read again once
+PARSER = 4                 # bump when parse() changes what it reads: every stored release is read again once
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS nodejs (
@@ -73,6 +73,11 @@ def iso(text):
         return None
 
 
+# "Node.js 24 is not affected." / "Node.js 24 and 22 are not affected": lines named only to rule them out
+NOT_AFFECTED = re.compile(r"Node\.js\s+v?\d{1,2}(?:\.x)?(?:(?:\s*,\s*|,?\s+and\s+)v?\d{1,2}(?:\.x)?)*,?"
+                          r"\s+(?:is|are)\s+not\s+affected", re.I)
+
+
 def majors(text):
     """'26.x, 24.x, 22.x' / 'Node.js v24.x users' / 'Node.js 22, Node.js 24' / 'Node.js 20, 22, 24 and 25'
     -> the major lines named (not 'Node.js 24.12.0', a version)."""
@@ -87,7 +92,7 @@ def majors(text):
 def parse_feed(xml):
     """The vulnerability feed -> [(slug, link, published ISO date)]."""
     out = []
-    for block in re.findall(r"<item>(.*?)</item>", xml or "", re.S):
+    for block in re.findall(r"<item\b[^>]*>(.*?)</item>", xml or "", re.S):
         link = re.search(r"<link>\s*([^<\s]+)\s*</link>", block)
         when = re.search(r"<pubDate>([^<]+)</pubDate>", block)
         if not link:
@@ -132,7 +137,7 @@ def parse(page, slug, link, feed_date=None):
         text = one_line(body)
         im = re.search(r"(?:Impact:\s*)(.+?)(?:\s*Thank you|$)|(This vulnerability affects.+?)(?:\s*Thank you|$)", text)
         impact = (im[1] or im[2]).strip() if im else ""
-        hit = majors(impact) or lines
+        hit = majors(NOT_AFFECTED.sub("", impact)) or lines
         # the issue's own CVEs are the "(CVE-...)" before the severity; a CVE named in the title
         # ("Incomplete fix for CVE-2026-106072: ...") is an older issue, not one fixed here
         own = CVE_RE.findall(m["cves"] or "") or CT.own(head)
