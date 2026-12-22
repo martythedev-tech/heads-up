@@ -38,9 +38,13 @@ PAGE = "https://support.broadcom.com/web/ecx/support-content-notification/-/exte
 KNOWN = [36947, 36986, 37454, 37513, 38017, 38288, 39445, 39495, 39625, 39626]
 AHEAD_STOP = 40       # numbers in a row that don't exist yet: the end for now
 MAX_PER_RUN = 150     # pages per run (a run waits 1 s between pages)
-GAP_BACK = 150        # unused numbers this far below the newest are tried again (drafts published later)
-GAP_EVERY = 12 * 3600
-GAP_PER_RUN = 15
+# Unused numbers below the newest are tried again: Broadcom reserves a number days before it
+# publishes (VMSA-2026-0012 = 39937, reserved by 12-10, published 12-17 when the newest was ~40190;
+# the old window of 150 had moved past it, so it was never read). The numbers are shared by every
+# Broadcom division and move ~250 a month: 1000 is about four months.
+GAP_BACK = 1000
+GAP_EVERY = 6 * 3600
+GAP_PER_RUN = 60
 RECHECK_DAYS = 60     # advisories this recent are read again once a day (revisions: VMSA-2026-0008.3)
 RECHECK_EVERY = 86400
 ITEM_DAYS = 365

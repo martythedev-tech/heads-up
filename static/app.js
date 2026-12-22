@@ -399,7 +399,7 @@ function section(body, ...names) {
 function cfBox(v) {
   const it = v.zw;
   if (!it) return "";
-  const todo = section(it.body, "Recommended action", "What to do now");
+  const todo = section(it.body, "Recommended actions", "Recommended action", "What to do now");  // plural since 2026-12
   const who = section(it.body, "Affected deployments", "Who should investigate");
   return `<div class="box src-cf"><h4><span class="badge cf">Cloudflare</span> ${it.headline ? `says: ${esc(it.headline)}` : "briefing"}
       <span class="muted small">reviewed ${esc(day(it.updated))}</span>

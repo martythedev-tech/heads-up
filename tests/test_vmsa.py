@@ -153,6 +153,22 @@ def test_refresh_reads_ahead_and_stops():
     assert 39639 in portal3.asked and 39630 not in portal3.asked   # browser-check pages aren't pushed
 
 
+def test_a_number_reserved_long_before_publishing_is_still_found():
+    # VMSA-2026-0012: number 39937 was unused on 12-16, published 12-17 when the newest
+    # number seen was ~40190 (250 higher); a 150-number window never looked at it again
+    db = fresh()
+    S.KNOWN[:] = [39626]
+    old = S.time.time() - 7 * 3600
+    db.executemany("INSERT INTO vmsa_probe VALUES(?,?,?)",
+                   [(n, "none", old) for n in range(39930, 39945)] + [(n, "other", old) for n in range(39945, 40190)])
+    db.execute("INSERT INTO vmsa_probe VALUES(40190, 'vmsa', ?)", (old,))
+    todo, top = S.plan(db)
+    assert top == 40190 and (39937, "gap") in todo, (top, todo[:5])
+    portal = FakePortal({39937: (200, PAGE[38017].replace("38017", "39937"))})
+    asyncio.run(S.refresh(db, portal, pause=0))
+    assert db.execute("SELECT state FROM vmsa_probe WHERE num=39937").fetchone()[0] == "vmsa"
+
+
 def test_refresh_when_everything_wants_a_browser_check():
     db = fresh()
     S.KNOWN[:] = [39626]
