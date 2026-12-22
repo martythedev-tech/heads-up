@@ -27,6 +27,9 @@ WATCHED = {
     "ssvc": ("CISA's SSVC rating (CVE records)", HOUR, False),
     "poc": ("GitHub exploit check", HOUR, False),
     "backup": ("the nightly backup", 24 * HOUR, True),
+    # selfcheck.py, daily: a finding stays until the next day's check, so alert after the usual
+    # hour instead of 1.5 x a day; its error is the list of findings, said in full
+    "selfcheck": ("the daily feed check", 0, False),
 }
 
 
@@ -51,7 +54,8 @@ def update(db, t):
             if row["error"] and err_at >= ok_at:
                 since = failing.setdefault(name, t)
                 if t - since >= max(HOUR, 1.5 * every):
-                    reason = f"{label}: failing ({str(row['error'])[:160]})"
+                    reason = str(row["error"])[:300] if name == "selfcheck" else \
+                        f"{label}: failing ({str(row['error'])[:160]})"
             else:
                 failing.pop(name, None)
             if not reason and can_go_quiet and ok_at and t - ok_at > 2 * every + 900:
@@ -67,6 +71,18 @@ def update(db, t):
 def message(newly, recovered):
     """-> (title, body) for an alert, or None if there is nothing to say."""
     label = lambda n: WATCHED[n][0]
+    if "selfcheck" in newly or "selfcheck" in recovered:
+        # not a source down but alerts possibly missed: say what's missing, separately
+        if "selfcheck" in newly:
+            note = ("Heads Up: a source may be missing alerts",
+                    f"The daily feed check found: {newly['selfcheck']}. The site has entries Heads Up didn't read; "
+                    "check them on the site until this is fixed.")
+        else:
+            note = ("Heads Up: the daily feed check finds everything again", "Every source's newest entries are in.")
+        rest_new = {k: v for k, v in newly.items() if k != "selfcheck"}
+        rest_rec = {k: v for k, v in recovered.items() if k != "selfcheck"}
+        other = message(rest_new, rest_rec)
+        return (note[0], note[1] + (f" Also: {other[0][len('Heads Up: '):]}. {other[1]}" if other else ""))
     if newly:
         names = ", ".join(label(n) for n in newly)
         body = " ".join(f"{r}." for r in newly.values()) + " The page keeps showing the last good data."

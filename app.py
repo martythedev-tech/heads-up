@@ -45,13 +45,14 @@ import vmware as VM
 import vmsa as VMSA
 import nodejs as NJ
 import ssvc as SSVC
+import selfcheck as SC
 import cvetext as CT
 import cvecheck as CC
 import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.29.3"
+VERSION = "0.30.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -327,7 +328,9 @@ class Fetcher:
                     ("nodejs", 3 * 3600, self.nodejs),
                     ("enrich", 60 * 60, self.enrich),
                     ("radar", 60 * 60, self.radar),
-                    ("backup", 24 * 3600, self.backup)]
+                    ("backup", 24 * 3600, self.backup),
+                    # last, so it compares the sites with what this round just stored
+                    ("selfcheck", 24 * 3600, self.selfcheck)]
             for name, every, job in jobs:
                 if force or self.due(name, every):
                     self.last_run[name] = now()
@@ -343,6 +346,14 @@ class Fetcher:
                         except Exception as e:
                             log(f"after refresh: {e!r}")
             self.rounds += 1
+
+    async def selfcheck(self):
+        """Did the newest entries on each site make it in? Findings alert like a failing source."""
+        findings, skipped = await SC.run(self.db, self.session, UBUNTU_RELEASES, TN.KEEP_SINCE, log=log)
+        if findings:
+            source_err(self.db, "selfcheck", "; ".join(findings))
+        else:
+            source_ok(self.db, "selfcheck", 8 - len(skipped))
 
     async def backup(self):
         kept = await asyncio.to_thread(BK.run, STATE / "heads-up.db", BACKUP_DIR)
