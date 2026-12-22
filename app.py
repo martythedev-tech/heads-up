@@ -51,7 +51,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.29.0"
+VERSION = "0.29.1"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -81,6 +81,7 @@ EPSS = "https://api.first.org/data/v1/epss"
 NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 OSV = "https://api.osv.dev/v1/vulns/UBUNTU-{}"
 UNRATED_RECHECK = 3 * 3600   # notice CVEs OSV has no Ubuntu rating for yet
+TRACKER_NEW_DAYS = 30        # OSV-404 CVEs older than this skip the (hang-prone) Ubuntu tracker
 
 KEV_WINDOW_DAYS = 45      # KEV additions shown as their own items
 USN_WINDOW_DAYS = 21      # Ubuntu notices shown
@@ -690,15 +691,20 @@ class Fetcher:
         # that failed goes to the back of the queue and can't block the rest.
         # Briefings come first, then CVEs never looked up, then the stalest.
         stale = self.db.execute(
-            f"SELECT id, ubuntu_at FROM cve WHERE id IN ({marks_detailed})"
+            f"SELECT id, ubuntu_at, ubuntu_priority FROM cve WHERE id IN ({marks_detailed})"
             " AND (ubuntu_at IS NULL OR ubuntu_at < ?)",
             (*sorted(detailed), now() - 6 * 3600)).fetchall()
+        # Old CVEs Ubuntu doesn't ship: weekly is enough (they used to be retried every 6 h)
+        published = SSVC.published_dates(self.db, [r["id"] for r in stale])
+        stale = [r for r in stale if not (
+            r["ubuntu_priority"] == "not-in-ubuntu" and r["id"] not in in_notices
+            and is_old(published.get(r["id"])) and r["ubuntu_at"] > now() - 7 * 86400)]
         stale.sort(key=lambda r: (self.ubuntu_failed.get(r["id"], 0), r["id"] not in briefed,
                                   r["ubuntu_at"] is not None, r["ubuntu_at"] or 0))
         failures = 0
         for r in stale[:60]:
             c = r["id"]
-            if await self.ubuntu_one(c):
+            if await self.ubuntu_one(c, in_notice=c in in_notices):
                 self.ubuntu_failed.pop(c, None)
                 failures = 0
             else:
@@ -771,13 +777,17 @@ class Fetcher:
             return False
         return prio
 
-    async def ubuntu_one(self, cve_id):
+    async def ubuntu_one(self, cve_id, in_notice=False):
         """True when OSV or the tracker answered (found or not), False when both failed.
         OSV's UBUNTU- record answers fast and reliably for every CVE Ubuntu has triaged; the
         tracker (which often hangs) is only asked for the rest: new CVEs still "needs-triage"
-        aren't in OSV yet."""
+        aren't in OSV yet. A CVE OSV doesn't know that was published over a month ago (and
+        isn't in a Ubuntu notice, which would mean OSV is just lagging) is one Ubuntu doesn't
+        ship: the tracker isn't asked (it hung on FortiWeb, Veeam, Drupal... every round)."""
+        osv_404 = False
         try:
             async with self.session.get(OSV.format(cve_id), timeout=ClientTimeout(total=15)) as r:
+                osv_404 = r.status == 404
                 d = await r.json(content_type=None) if r.status == 200 else None
         except Exception:
             d = None
@@ -787,6 +797,10 @@ class Fetcher:
             self.db.execute("UPDATE cve SET ubuntu_priority=COALESCE(?, ubuntu_priority), ubuntu_status=?, ubuntu_at=?"
                             " WHERE id=?", (prio, json.dumps(status[:6]), now(), cve_id))
             source_ok(self.db, "ubuntu-cve", 1)
+            return True
+        if osv_404 and not in_notice and is_old(SSVC.published_dates(self.db, [cve_id]).get(cve_id)):
+            self.db.execute("UPDATE cve SET ubuntu_priority='not-in-ubuntu', ubuntu_status='[]',"
+                            " ubuntu_at=? WHERE id=?", (now(), cve_id))
             return True
         try:
             async with self.session.get(UBUNTU_CVE.format(cve_id), timeout=ClientTimeout(total=20)) as r:
@@ -810,6 +824,15 @@ class Fetcher:
                         (d.get("priority"), json.dumps(status[:6]), now(), cve_id))
         source_ok(self.db, "ubuntu-cve", 1)
         return True
+
+
+def is_old(published, days=TRACKER_NEW_DAYS):
+    """A CVE record's publish date (YYYY-MM-DD) more than `days` ago. Unknown = not old."""
+    try:
+        return datetime.strptime(published[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp() \
+            < now() - days * 86400
+    except (TypeError, ValueError):
+        return False
 
 
 def osv_ubuntu_status(d, releases):

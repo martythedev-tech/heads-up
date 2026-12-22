@@ -161,7 +161,7 @@ def enrich_nvd_calls(db):
         calls.append(c)
         db.execute("UPDATE cve SET nvd_at=? WHERE id=?", (app.now(), c))
 
-    async def tracker(c):
+    async def tracker(c, in_notice=False):
         return True
 
     async def noop(*a, **k):
@@ -218,7 +218,7 @@ def test_ubuntu_tracker_still_only_for_briefings_and_kev():
     async def nvd(c):
         pass
 
-    async def tracker(c):
+    async def tracker(c, in_notice=False):
         f_calls.append(c)
         return True
 

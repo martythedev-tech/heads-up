@@ -16,6 +16,7 @@ def make_fetcher(failing, target_source="zerowire"):
     db.row_factory = sqlite3.Row
     db.executescript(app.SCHEMA)
     app.INV.migrate(db)
+    app.SSVC.migrate(db)
 
     def add_item(item_id, source, cve):
         db.execute("INSERT INTO items(id, source, cves, active) VALUES(?,?,?,1)", (item_id, source, json.dumps([cve])))
@@ -27,7 +28,7 @@ def make_fetcher(failing, target_source="zerowire"):
     f = app.Fetcher(db)
     calls = []
 
-    async def lookup(c):
+    async def lookup(c, in_notice=False):
         calls.append(c)
         if c in failing:
             return False
@@ -95,6 +96,7 @@ def test_blank_errors_get_a_name():
     db = sqlite3.connect(":memory:", isolation_level=None)
     db.executescript(app.SCHEMA)
     app.INV.migrate(db)
+    app.SSVC.migrate(db)
     app.source_err(db, "x", TimeoutError())
     assert db.execute("SELECT error FROM sources").fetchone()[0] == "TimeoutError"
     app.source_err(db, "x", RuntimeError("HTTP 500"))

@@ -23,11 +23,14 @@ Every vulnerability appears once, in one of four groups:
 | **For awareness** | Exploited more than 2 weeks ago, Cloudflare reference briefings, high-priority Ubuntu updates |
 | **Done** | Marked Patched or Not affected |
 
+On the list, the four groups are one slim strip at the top (number and a
+few words each; hover for the full explanation, click to jump to the group).
+
 Sources, each with its own colour on the page:
 
 - **Cloudflare**: [Zero Wire](https://radar.cloudflare.com/security/zero-wire) briefings (RSS, every 30 min)
 - **CISA**: the [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) catalog (every 3 h)
-- **Ubuntu**: Security Notices and per-release fix status (hourly), rated by Ubuntu's own priority (via [OSV](https://osv.dev)). The fix status comes from OSV's Ubuntu records (a fix in Ubuntu Pro counts as released); only CVEs Ubuntu hasn't triaged yet, which OSV doesn't have, are asked of Ubuntu's CVE tracker, which often hangs
+- **Ubuntu**: Security Notices and per-release fix status (hourly), rated by Ubuntu's own priority (via [OSV](https://osv.dev)). The fix status comes from OSV's Ubuntu records (a fix in Ubuntu Pro counts as released); only CVEs Ubuntu hasn't triaged yet, which OSV doesn't have, are asked of Ubuntu's CVE tracker, which often hangs. A CVE OSV doesn't know that was published over 30 days ago (and isn't in a Ubuntu notice) is one Ubuntu doesn't ship, so the tracker isn't asked and it's checked again weekly
 - **VulnCheck KEV** (optional, free Community token, every 6 h): exploited vulnerabilities beyond CISA's list, often days earlier, with citations. VulnCheck-only items go to For awareness unless there is a strong signal (VulnCheck's honeypots saw attacks, public exploit code, severity 9+, or Cloudflare/Microsoft flag it)
 - **Microsoft**: Patch Tuesday from the [Security Update Guide](https://msrc.microsoft.com/update-guide) (every 6 h): zero-days (exploited or publicly disclosed) and Critical or Important CVEs with proof-of-concept code on GitHub join the list; every CVE Microsoft fixed is marked
 - **TrueNAS**: [security advisories and impact statements](https://security.truenas.com/) from iXsystems (RSS, every 6 h). Pages from the last year join the list with TrueNAS's own impact rating, fix version and what to do; pages about wider CVEs (kernel, Samba, PHP, ...) are merged into the matching entry, so a CVSS 9.8 bug that TrueNAS rates Medium says so. A new "New TrueNAS security advisory" webhook event announces each new page once
@@ -155,9 +158,7 @@ scored an advisory for your Fortinet products 9 or more in the last 45 days.
   five networks (AS numbers) to watch; hijacks or leaks involving them are
   listed separately and can trigger a webhook
 
-On the list, the four groups are one slim strip at the top (number and a
-few words each; hover for the full explanation, click to jump to the group).
-A row of buttons at the top jumps to each section and stays in view while you
+On the Charts tab, a row of buttons at the top jumps to each section and stays in view while you
 scroll, marking the section you're in. Long tables show their first 10 rows with a **Show all** button. The source
 row and "Only what we run" belong to the list, so the Charts tab hides them.
 
