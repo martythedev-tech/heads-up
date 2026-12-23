@@ -34,6 +34,7 @@ import exploits as X
 import truenas as TN
 import fortinet as FN
 import inventory as INV
+import makers as MK
 import versions as VS
 
 GROUP_TITLES = {"act": "Act now", "soon": "Patch soon", "aware": "For awareness", "done": "Done"}
@@ -102,7 +103,7 @@ def build(items, releases, inventory=None):
     out, by_cve = [], {}
 
     def base(p):
-        return {"id": p["id"], "primary": p, "zw": None, "kevs": [], "usns": [], "ms": [], "vcs": [], "tns": [], "fns": [], "vms": [], "njs": [], "pxs": [], "crs": [], "usnPrimary": False}
+        return {"id": p["id"], "primary": p, "zw": None, "kevs": [], "usns": [], "ms": [], "vcs": [], "tns": [], "fns": [], "vms": [], "njs": [], "pxs": [], "mks": [], "crs": [], "usnPrimary": False}
 
     def add(v):
         out.append(v)
@@ -200,8 +201,22 @@ def build(items, releases, inventory=None):
             v = base(it)
             v["pxs"] = [it]
             add(v)
+    for it in items:
+        if it["source"] == "maker":
+            # a CVE another entry has already (CISA, Cloudflare...) stays there and gets the fix
+            # versions; the other advisories, most without a CVE, are an entry of their own
+            advs = it["extra"]["advisories"]
+            for v in {id(v): v for v in (by_cve.get(a["cve"]) for a in advs) if v}.values():
+                v["mks"].append(it)
+            left = [a for a in advs if a["cve"] not in by_cve]
+            if left:
+                it = {**it, "extra": {**it["extra"], "advisories": left},
+                      "cves": [c for c in it["cves"] if c["id"] not in by_cve]}
+                v = base(it)
+                v["mks"] = [it]
+                add(v)
     # an advisory that joined another entry covers its other CVEs too
-    in_advisory = {c["id"] for it in items if it["source"] in ("fortinet", "vmsa", "nodejs", "truenas", "proxmox")
+    in_advisory = {c["id"] for it in items if it["source"] in ("fortinet", "vmsa", "nodejs", "truenas", "proxmox", "maker")
                    for c in it["cves"]}
     for it in items:
         if it["source"] == "cverec":
@@ -233,7 +248,7 @@ def build(items, releases, inventory=None):
     today = datetime.now(timezone.utc).date()
     entries = {e["name"]: e for e in inventory or []}
     for v in out:
-        parts = [v["primary"], v["zw"], *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"], *v["pxs"], *v["crs"]]
+        parts = [v["primary"], v["zw"], *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"], *v["pxs"], *v["mks"], *v["crs"]]
         via = {}   # product name -> the sources it matched through
         if matcher:
             for i in {id(i): i for i in parts if i}.values():
@@ -246,6 +261,7 @@ def build(items, releases, inventory=None):
                 names = ([n for n in dict.fromkeys(n for c in v["primary"]["cves"]
                                                    for n in i["extra"]["matchedBy"].get(c["id"], []))
                           if n in entries] if i["source"] == "cverec"
+                         else [n for n in i["extra"]["matched"] if n in entries] if i["source"] == "maker"
                          else matcher.match(INV.product_text(i)))
                 for name in names:
                     if i["source"] == "ubuntu" and not covers_your_release(entries.get(name), i):
@@ -327,6 +343,28 @@ def describe(v, releases, today, entries=None):
     nj = max(nj_pages.values() or nj_cve.values(), key=lambda x: x.get("published") or "", default=None)
     px = v["pxs"][0]["extra"] if v["pxs"] else None
     cr = v["crs"][0]["extra"] if v["crs"] else None
+    # what the maker said: the advisories that are this entry, or that name one of its CVEs
+    ids = {c["id"] for c in cves}
+    mk, mk_advs, mk_open, mk_notes = None, [], [], None
+    for it in v["mks"]:
+        found = [a for a in it["extra"]["advisories"] if it is p or a["cve"] in ids]
+        if found and not mk_advs:
+            mk, mk_advs = it["extra"], found
+    if mk:
+        runs = [(entries or {})[n] for n in v.get("ours") or [] if n in mk["matched"] and n in (entries or {})]
+        mk_open = MK.still_open(runs, mk["key"], mk_advs) or mk_advs
+        # attached to another source's entry they decide only when they cover all its CVEs
+        if p["source"] == "maker" or ids <= {a["cve"] for a in mk_advs}:
+            mk_notes = {e["name"]: MK.check(e, mk["key"], mk_advs) for e in runs}
+            if p["source"] != "maker":
+                mk_notes = {n: x for n, x in mk_notes.items() if x}
+        mk = {**mk, "advisories": mk_advs, "openIds": [a["id"] for a in mk_open], "fixes": MK.fixes(mk["key"], mk_open)}
+    mk_level = None
+    if p["source"] == "maker":
+        # the score of what's still open for you, not of advisories your version has the fix for
+        scores = {c["id"]: c.get("cvss") for c in cves}
+        cvss = _max(a["cvss"] if a["cvss"] is not None else scores.get(a["cve"]) for a in mk_open)
+        mk_level = max((a["severity"] for a in mk_open if a["severity"]), key=MK.LEVELS.index, default=None)
     exploited = bool(kev_dates) or bool(ms_exploited) or bool(vc_dates) or bool(fn_dates) or bool(vm_dates)
     # CISA's KEV (or VulnCheck's copy of it) says ransomware gangs are known to use one of its CVEs
     ransomware = any((c.get(src) or {}).get("ransomware") == "Known" for c in cves for src in ("kev", "vulncheck"))
@@ -390,6 +428,8 @@ def describe(v, releases, today, entries=None):
         desc = p["summary"]
     elif p["source"] in ("nodejs", "proxmox"):
         title, desc = p["title"], p["summary"]
+    elif p["source"] == "maker":
+        title, desc = MK.describe(mk["product"], mk_open)
     elif p["source"] == "cverec":
         # CVEs other entries already have were left to them: count what's here
         n = len(cves)
@@ -413,8 +453,8 @@ def describe(v, releases, today, entries=None):
     # the CVE records' affected versions, for products without their own fix data
     records = {c["id"]: c["record"] for c in cves if c.get("record") is not None}
     rec = (records, [c["id"] for c in cves]) if records else None
-    vcheck = (VS.check([entries[n] for n in ours if n in (entries or {})], fixes, ranges, ms_fix, vm_ranges, nj, rec)
-              if ours and (fixes or ranges or ms_fix or vm_ranges or nj or rec) else None)
+    vcheck = (VS.check([entries[n] for n in ours if n in (entries or {})], fixes, ranges, ms_fix, vm_ranges, nj, rec, mk_notes)
+              if ours and (fixes or ranges or ms_fix or vm_ranges or nj or rec or mk_notes) else None)
     ms_noted = bool(vcheck) and any(n.get("vendor") == "Microsoft" for n in vcheck["notes"])
     triage = p.get("triage")
     manual = (triage or {}).get("state") not in (None, "untriaged")
@@ -442,7 +482,7 @@ def describe(v, releases, today, entries=None):
     ours_serious = ((cvss or 0) >= 7 or prio in ("high", "critical") or bool(zw)
                     or (bool(tn) and tn.get("level") in ("high", "critical"))
                or (bool(nj) and nj.get("highest") in ("high", "critical"))
-               or (bool(px) and px["serious"]))
+               or (bool(px) and px["serious"]) or mk_level in ("high", "critical"))
     # An Ubuntu notice whose CVEs were reported exploited long ago (UnRAR 2022, Lua 2025):
     # the Ubuntu update is the action, not an emergency.
     usn_stale = v["usnPrimary"] and exploited and not recent_kev
@@ -540,6 +580,18 @@ def describe(v, releases, today, entries=None):
             why += [[" Proxmox gives no severity" + ("; the wording means taking over the host or its files." if px["serious"] else "."), False]]
         if px_not_mine:
             why += [[" Proxmox isn't on What we run.", False]]
+    elif p["source"] == "maker":
+        n = len(mk_open)
+        if mk["key"] == "smartermail":
+            why += [["SmarterMail's release notes list ", False], ["security fixes", True], [f" ({short_date(mk['published'])}).", False]]
+        else:
+            why += [[f"{mk['product']} published ", False], [f"{n} security advisor{'y' if n == 1 else 'ies'}", True],
+                    [f" on {short_date(mk['published'])}", False],
+                    [f" ({'up to ' if n > 1 else ''}CVSS {cvss:.1f})." if cvss is not None else
+                     f" (rated {mk_level})." if mk_level else ".", False]]
+        if n < len(mk_advs):
+            m = len(mk_advs) - n
+            why += [[f" {m} more from that day {'is' if m == 1 else 'are'} fixed in your version or {'does' if m == 1 else 'do'}n't affect it.", False]]
     elif p["source"] == "cverec" and cr:
         n = len(cves)
         why += [["New CVE record" + ("s" if n > 1 else ""), True],
@@ -599,6 +651,8 @@ def describe(v, releases, today, entries=None):
         why += [[" Update your nodes" if not px_not_mine else " Fixed", False], [" (", False],
                 [", ".join(f"{f['package']} {f['version']}" for f in fx[:3]), True],
                 [f" and {len(fx) - 3} more)." if len(fx) > 3 else ").", False]]
+    elif not done and mk and mk["fixes"] and not vcheck:
+        why += [[" Fixed in ", False], [", ".join(mk["fixes"][:4]), True], [".", False]]
     elif not done and cr and cr["fixes"] and p["source"] == "cverec" and not vcheck:
         why += [[" Fixed in ", False], [", ".join(cr["fixes"][:4]), True], [".", False]]
     if not done and tn and p["source"] != "truenas" and not tn_softened:
@@ -620,7 +674,7 @@ def describe(v, releases, today, entries=None):
 
     reported = [s for s, on in (("Cloudflare", bool(zw)), ("CISA", bool(kev_dates)), ("VulnCheck", bool(vc_dates)),
                                 ("Microsoft", bool(ms_info)), ("TrueNAS", bool(tn)), ("Fortinet", bool(fn)), ("Broadcom", bool(vm)), ("Node.js", bool(nj)),
-                                ("Proxmox", bool(px)), ("CVE records", bool(cr)),
+                                ("Proxmox", bool(px)), ((mk or {}).get("product") or "Maker", bool(mk)), ("CVE records", bool(cr)),
                                 ("Ubuntu", bool(ubuntu["fixed"] or ubuntu["pending"]))) if on]
     return {
         "id": v["id"], "group": group, "title": title, "desc": desc, "why": why,
@@ -642,10 +696,11 @@ def describe(v, releases, today, entries=None):
         "vmIds": [x["id"] for x in v["vms"]], "vmsa": vm,
         "njIds": [x["id"] for x in v["njs"]], "nodejs": nj,
         "pxIds": [x["id"] for x in v["pxs"]], "proxmox": px,
+        "mkIds": [x["id"] for x in v["mks"]], "maker": mk,
         "crIds": [x["id"] for x in v["crs"]], "cveRecord": cr,
         "microsoft": ms_info[0] if ms_info else None,
         "latest": _max([i.get("updated") or i.get("published") for i in
-                        [zw, *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"], *v["pxs"], *v["crs"]] if i]) or "",
+                        [zw, *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"], *v["pxs"], *v["mks"], *v["crs"]] if i]) or "",
         "triage": triage, "versionCheck": vcheck, "autoDone": auto_fixed,
     }
 

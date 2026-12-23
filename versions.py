@@ -139,7 +139,7 @@ def from_ranges(product, ver, ranges):
     return "notaffected", None, None
 
 
-def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None, rec=None):
+def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None, rec=None, maker=None):
     """entries: the What we run entries this item matched, each {name, terms, version}.
     fixes: everything fortinet_fixes / truenas_fixes found for this item, all vendors together.
     ranges: Fortinet's affected version ranges (fortinet_ranges), used for a product
@@ -150,6 +150,9 @@ def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None, rec=None):
     node: the Node.js security release behind the item (nodejs.info), for Node.js entries.
     rec: (records, cve ids) — the CVE records' affected lists (cverecord.py), used for a
     product none of the above covers.
+
+    maker: {entry name: notes} from the maker's own advisories (makers.check); an empty
+    list means they cover the entry but can't decide it, so nothing else may either.
 
     Returns None when no entry with versions has data here, else
     {"fixed": bool (every matched entry is on a fixed or unaffected version), "notes": [...]},
@@ -185,6 +188,11 @@ def check(entries, fixes, ranges=(), ms=(), vmw=(), node=None, rec=None):
         if vm_note:
             notes.append(vm_note)
             checked = checked or vm_note["state"] != "noversion"
+            continue
+        if not mine and not mine_r and e["name"] in (maker or {}):
+            got = maker[e["name"]] or [{"product": e["name"], "version": None, "state": "nodata", "fix": None}]
+            notes += got
+            checked = checked or bool(maker[e["name"]])
             continue
         if not mine and not mine_r:
             note = CR.check(e, *rec) if rec else None
@@ -278,7 +286,7 @@ def why(result):
                     [f" (e.g. 8.0 U3k build {n['version']}) so it can be compared.", False]]
         elif st == "recaffected":
             out += [[run + ": ", False], ["affected", True],
-                    [" (per the CVE record, which lists no fixed version); check the vendor's advisory.", False]]
+                    [f" (per the {'advisory' if n.get('maker') else 'CVE record'}, which lists no fixed version); check the vendor's advisory.", False]]
         elif st == "affected":
             out += [[run + ": ", False], ["affected", True],
                     [f" (up to {n['upto']}); Fortinet gives no fix version here, check the advisory.", False]]

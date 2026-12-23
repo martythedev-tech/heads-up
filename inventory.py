@@ -26,7 +26,7 @@ from collections import Counter
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS inventory (
-  id TEXT PRIMARY KEY, name TEXT, terms TEXT, version TEXT, note TEXT, by TEXT, at REAL);
+  id TEXT PRIMARY KEY, name TEXT, terms TEXT, version TEXT, note TEXT, by TEXT, at REAL, repo TEXT);
 """
 MAX_ENTRIES = 200
 MAX_TERMS = 10
@@ -38,6 +38,8 @@ class InventoryError(ValueError):
 
 def migrate(db):
     db.executescript(SCHEMA)
+    if "repo" not in [c[1] for c in db.execute("PRAGMA table_info(inventory)")]:
+        db.execute("ALTER TABLE inventory ADD COLUMN repo TEXT")
 
 
 def clean(s, n):
@@ -46,11 +48,12 @@ def clean(s, n):
 
 def entries(db):
     return [{"id": r["id"], "name": r["name"], "terms": json.loads(r["terms"] or "[]"), "version": r["version"] or "",
-             "note": r["note"] or "", "by": r["by"], "at": r["at"]}
+             "note": r["note"] or "", "repo": r["repo"] or "", "by": r["by"], "at": r["at"]}
             for r in db.execute("SELECT * FROM inventory ORDER BY name COLLATE NOCASE")]
 
 
 def save(db, body, user):
+    """body["repo"]: a GitHub repository, already cleaned (makers.clean_repo); left out = unchanged."""
     name = clean(body.get("name"), 60)
     if not name:
         raise InventoryError("Give it a name, e.g. FortiGate")
@@ -65,9 +68,11 @@ def save(db, body, user):
     dup = db.execute("SELECT id FROM inventory WHERE lower(name)=lower(?) AND id!=?", (name, eid)).fetchone()
     if dup:
         raise InventoryError(f"“{name}” is already on the list")
+    old = db.execute("SELECT repo FROM inventory WHERE id=?", (eid,)).fetchone()
+    repo = clean(body["repo"], 150) if "repo" in body else (old["repo"] if old else "")
     eid = eid or secrets.token_hex(6)
-    db.execute("INSERT OR REPLACE INTO inventory VALUES(?,?,?,?,?,?,?)",
-               (eid, name, json.dumps(terms), clean(body.get("version"), 120), clean(body.get("note"), 200), user, time.time()))
+    db.execute("INSERT OR REPLACE INTO inventory(id, name, terms, version, note, by, at, repo) VALUES(?,?,?,?,?,?,?,?)",
+               (eid, name, json.dumps(terms), clean(body.get("version"), 120), clean(body.get("note"), 200), user, time.time(), repo))
     return eid
 
 
@@ -104,6 +109,8 @@ def product_text(it):
         parts = ["Node.js", "nodejs"]
     elif src == "proxmox":
         parts = ["Proxmox VE", "Proxmox Virtual Environment"]
+    elif src == "maker":
+        parts = [extra.get("product"), *(extra.get("matched") or [])]
     elif src == "cverec":
         parts = [extra.get("vendor"), *(extra.get("products") or tags)]
     elif src == "truenas":
@@ -136,6 +143,8 @@ def suggestions(items, limit=400):
             c["Node.js"] += 1
         elif src == "proxmox":
             c["Proxmox"] += 1
+        elif src == "maker":
+            c[extra.get("product") or tags[0]] += 1
         elif src == "cverec":
             c.update(extra.get("products") or [])
         elif src == "truenas":

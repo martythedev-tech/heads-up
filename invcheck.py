@@ -23,6 +23,7 @@ from collections import Counter, defaultdict
 from datetime import date
 
 import cverecord as CR
+import makers as MK
 import inventory as INV
 import nodejs as NJ
 import versions as VS
@@ -115,7 +116,7 @@ def _vendor_of(it):
         return "ms"
     if src in ("kev", "vulncheck"):
         return "ms" if (it.get("title") or "").lower().startswith("microsoft") else "other"
-    if src in ("fortinet", "vmsa", "nodejs", "truenas", "ubuntu", "proxmox", "cverec"):
+    if src in ("fortinet", "vmsa", "nodejs", "truenas", "ubuntu", "proxmox", "cverec", "maker"):
         return "other"
     return None   # Zero Wire articles: the title doesn't say whose product it is
 
@@ -141,7 +142,8 @@ def check(entry, ctx, others=()):
     rec_products = [p for p in ctx["products"]
                     if CR.norm(p[1]) in rec_names or CR.norm(f"{p[0]} {p[1]}") in rec_names]
 
-    out += _terms(terms, matched, ctx, others, entry.get("id"))
+    makers = MK.products_of({"name": name, "terms": terms, "repo": entry.get("repo")})
+    out += _terms(terms, matched or makers, ctx, others, entry.get("id"))
     if not version:
         return out
 
@@ -228,6 +230,18 @@ def check(entry, ctx, others=()):
                 out.append(_w(f"{v} is newer than any {label} version {vendor}'s advisories name "
                               f"(newest: {lines[line]}). If that's right, fine; if it's a typo, "
                               "items could be closed as fixed when they aren't."))
+        return out
+
+    # the maker's own advisories compare it (makers.py)
+    makers = [p for p in makers if CR.norm(name) in p["own"]]
+    if any(p["key"] == "smartermail" for p in makers):
+        if not re.search(r"(?<!\d)\d{4,5}(?!\d)", version):
+            out.append(_w("SmarterMail's fixes are compared by build number: add it, e.g. Build 9847."))
+        return out
+    if makers and parsed:
+        if any(VS.whole_line(v) for v in parsed):
+            out.append(_n("A release line only says what to check for. Enter the full version (e.g. 2.50.6) "
+                          "to have items close by themselves."))
         return out
 
     if rec_products:

@@ -41,7 +41,7 @@ EVENTS = [("act", {"id": "a", "title": "PHP bug", "ours": ["PHP"]}, None),
 
 def test_only_what_we_run_sends_only_our_products():
     db = fresh()
-    db.execute("INSERT INTO inventory VALUES('x', 'PHP', '[\"PHP\"]', '', '', 'admin', 0)")
+    db.execute("INSERT INTO inventory(id, name, terms, version, note, by, at) VALUES('x', 'PHP', '[\"PHP\"]', '', '', 'admin', 0)")
     h, sent = hooks_with(db, True)
     asyncio.run(h.send(EVENTS))
     assert sent == ["PHP bug"], sent
@@ -50,7 +50,7 @@ def test_only_what_we_run_sends_only_our_products():
 
 def test_without_the_option_everything_is_sent():
     db = fresh()
-    db.execute("INSERT INTO inventory VALUES('x', 'PHP', '[\"PHP\"]', '', '', 'admin', 0)")
+    db.execute("INSERT INTO inventory(id, name, terms, version, note, by, at) VALUES('x', 'PHP', '[\"PHP\"]', '', '', 'admin', 0)")
     h, sent = hooks_with(db, False)
     asyncio.run(h.send(EVENTS))
     assert sent == ["PHP bug", "ICTBroadcast bug", "Oracle bug"], sent

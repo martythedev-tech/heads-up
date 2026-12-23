@@ -47,6 +47,7 @@ import vmsa as VMSA
 import nodejs as NJ
 import proxmox as PX
 import cvelist as CL
+import makers as MK
 import ssvc as SSVC
 import selfcheck as SC
 import cvetext as CT
@@ -55,7 +56,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.31.0"
+VERSION = "0.32.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -157,6 +158,7 @@ def db_open():
     NJ.migrate(db)
     PX.migrate(db)
     CL.migrate(db)
+    MK.migrate(db)
     SSVC.migrate(db)
     CC.migrate(db)
     return db
@@ -336,6 +338,7 @@ class Fetcher:
                     # before proxmox, whose advisories take their CVEs' scores from the records
                     ("cvelist", 3600, self.cvelist),
                     ("proxmox", 3 * 3600, self.proxmox),
+                    ("makers", 3 * 3600, self.makers),
                     ("enrich", 60 * 60, self.enrich),
                     ("radar", 60 * 60, self.radar),
                     ("backup", 24 * 3600, self.backup),
@@ -600,14 +603,25 @@ class Fetcher:
             await self.on_proxmox()
 
     def sync_cve_records(self):
-        """The CVE records matching What we run, after new records or an edited list."""
+        """The CVE records and makers' advisories matching What we run, after new records or an edited list."""
         with batch(self.db):
             ids = []
-            for item in CL.items(self.db, INV.entries(self.db)):
+            entries = INV.entries(self.db)
+            for item in [*CL.items(self.db, entries), *MK.items(self.db, entries)]:
                 ids.append(item["id"])
                 upsert_item(self.db, item)
                 self.db.executemany("INSERT OR IGNORE INTO cve(id) VALUES(?)", [(c,) for c in item["cves"]])
             retire_missing(self.db, "cverec", ids)
+            retire_missing(self.db, "maker", ids)
+
+    async def makers(self):
+        n, new, problems = await MK.refresh(self.db, self.session, INV.entries(self.db))
+        self.sync_cve_records()
+        if new and self.record_quietly:     # weeks of a product's advisories at once aren't news
+            await self.record_quietly()
+        if problems:
+            raise RuntimeError("; ".join(problems)[:300])
+        source_ok(self.db, "makers", n)
 
     async def cvelist(self):
         n, catching_up = await CL.refresh(self.db, self.session, log=log)
@@ -1014,7 +1028,7 @@ def use_vendor_score(cve, info, vendor):
 def build_state(db, inventory=None):
     """inventory: the "what we run" entries to match (default: the saved list)."""
     # The stored CVE-record items are the saved list's; a draft entry gets its own.
-    draft = CL.items(db, inventory) if inventory is not None else []
+    draft = [*CL.items(db, inventory), *MK.items(db, inventory)] if inventory is not None else []
     kev = {r["cve"]: dict(r) for r in db.execute("SELECT cve, added, due, ransomware FROM kev")}
     cves = {}
     for r in db.execute("SELECT * FROM cve"):
@@ -1073,7 +1087,7 @@ def build_state(db, inventory=None):
     items = [item_row(r, cves, triage) for r in
              db.execute("SELECT * FROM items WHERE active=1 ORDER BY updated DESC, published DESC")]
     if inventory is not None:
-        items = [i for i in items if i["source"] != "cverec"]
+        items = [i for i in items if i["source"] not in ("cverec", "maker")]
         items += [{**it, "cves": [cves[c] for c in it["cves"]], "body": None, "firstSeen": 0, "changedAt": 0,
                    "triage": triage.get(it["id"])} for it in draft]
     sources = {r["name"]: dict(r) for r in db.execute("SELECT * FROM sources")}
@@ -1389,7 +1403,7 @@ def draft_findings(db, body):
     name = INV.clean(body.get("name"), 60)
     draft = {"id": str(body.get("id") or ""), "name": name,
              "terms": [t for t in terms if len(t) >= 2][:INV.MAX_TERMS] or [name],
-             "version": INV.clean(body.get("version"), 120)}
+             "version": INV.clean(body.get("version"), 120), "repo": body.get("repo")}
     return IC.check(draft, IC.context(db), INV.entries(db))
 
 
@@ -1408,9 +1422,20 @@ async def api_inventory_save(request):
     errs = IC.errors(draft_findings(request.app["db"], body))
     if errs:
         return web.json_response({"error": " ".join(errs), "errors": errs}, status=400)
+    db, fetcher = request.app["db"], request.app["fetcher"]
     try:
-        eid = INV.save(request.app["db"], body, user["name"])
-    except INV.InventoryError as e:
+        if "repo" in body:
+            body["repo"] = MK.clean_repo(body["repo"])
+            product = MK.own_repo({"name": INV.clean(body.get("name"), 60), "repo": body["repo"]})
+            if product and product["key"] not in MK.read_at(db) and getattr(fetcher, "session", None):
+                try:    # a new repository: read it now, so a typo is told and its advisories show at once
+                    MK.store(db, product["key"], await MK.fetch(fetcher.session, product))
+                except MK.RepoError:
+                    raise
+                except Exception as e:      # GitHub is down: the next round reads it
+                    log(f"[makers] {product['repo']}: {e!r}")
+        eid = INV.save(db, body, user["name"])
+    except (INV.InventoryError, MK.RepoError) as e:
         return web.json_response({"error": str(e)}, status=400)
     inventory_changed(request.app)
     return web.json_response({"id": eid})
@@ -1433,8 +1458,12 @@ async def api_inventory_preview(request):
     checks = draft_findings(db, body) if (terms or body.get("version")) else []
     if not terms:
         return web.json_response({"count": 0, "examples": [], "checks": checks})
+    try:
+        repo = MK.clean_repo(body.get("repo"))
+    except MK.RepoError as e:
+        repo, checks = "", [*checks, {"level": "warning", "text": str(e)}]
     draft = {"name": str(body.get("name") or "draft")[:60] or "draft", "terms": terms,
-             "version": str(body.get("version") or "")[:120]}
+             "version": str(body.get("version") or "")[:120], "repo": repo}
     return web.json_response({**inventory_preview(db, draft), "checks": checks,
                               "coverage": COV.coverage(db, [draft])[0]})
 

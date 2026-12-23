@@ -18,6 +18,7 @@ const SOURCES = {
   vm: { name: "VMware (Broadcom)", what: "Broadcom's VMware security advisories (VMSAs), often days before the CVE records, with fixed versions for vCenter and ESXi.", feeds: ["vmsa"], url: "https://support.broadcom.com/web/ecx/security-advisory?segment=VC", stale: 8 * 3600 },
   nj: { name: "Node.js", what: "The Node.js project's security releases: announced about a week ahead, then the issues and fixed versions per release line.", feeds: ["nodejs"], url: "https://nodejs.org/en/blog/vulnerability", stale: 8 * 3600 },
   px: { name: "Proxmox", what: "Proxmox VE security advisories from Proxmox's forum, with fixed package versions. Most never get a CVE.", feeds: ["proxmox"], url: "https://forum.proxmox.com/threads/proxmox-virtual-environment-security-advisories.149331/latest", stale: 8 * 3600 },
+  mk: { name: "Makers", what: "Security advisories from the makers themselves: GitHub (n8n, Traefik, SFTPGo, Nextcloud, Docker, PHP and any repository on What we run) and SmarterMail's release notes. Many never get a CVE.", feeds: ["makers"], url: "https://github.com/advisories", stale: 8 * 3600 },
   cr: { name: "CVE records", what: "Every new record on the official CVE list, matched against What we run: covers any product, also ones without a source of their own.", feeds: ["cvelist"], url: "https://www.cve.org", stale: 3 * 3600 },
   ex: { name: "Exploit code", what: "Public attack code: Metasploit modules, Exploit-DB and proof-of-concepts on GitHub.", feeds: ["exploits", "poc"], url: "https://www.exploit-db.com", stale: 26 * 3600 },
 };
@@ -100,6 +101,7 @@ const FROM = {
   vm: (v) => !!v.vmsa,
   nj: (v) => !!v.nodejs,
   px: (v) => !!v.proxmox,
+  mk: (v) => !!v.maker,
   cr: (v) => !!v.cveRecord,
   ex: (v) => !!v.exploit,
 };
@@ -120,10 +122,11 @@ function buildVulns() {
     v.vms = (src.vmIds || []).map((id) => byId.get(id)).filter(Boolean);
     v.njs = (src.njIds || []).map((id) => byId.get(id)).filter(Boolean);
     v.pxs = (src.pxIds || []).map((id) => byId.get(id)).filter(Boolean);
+    v.mks = (src.mkIds || []).map((id) => byId.get(id)).filter(Boolean);
     v.crs = (src.crIds || []).map((id) => byId.get(id)).filter(Boolean);
     const owned = src.cveIds ? new Set(src.cveIds) : null;
     v.cveList = (v.primary.cves || []).filter((c) => !owned || owned.has(c.id));
-    v.items = [v.zw, ...v.kevs, ...v.usns, ...v.ms, ...v.vcs, ...v.tns, ...v.fns, ...v.vms, ...v.njs, ...v.pxs, ...v.crs].filter(Boolean);
+    v.items = [v.zw, ...v.kevs, ...v.usns, ...v.ms, ...v.vcs, ...v.tns, ...v.fns, ...v.vms, ...v.njs, ...v.pxs, ...v.mks, ...v.crs].filter(Boolean);
     v.isNew = v.items.some(isNew);
     v.done = v.group === "done";
     v.why = src.why.map(([t, bold]) => (bold ? `<b>${esc(t)}</b>` : esc(t))).join("");
@@ -232,6 +235,7 @@ function badges(v) {
   if (v.vmsa) b.push(`<span class="badge vm">VMware <span class="detail">${v.vmsa.exploited ? "exploited" : esc(v.vmsa.rev || v.vmsa.id)}</span></span>`);
   if (v.nodejs) b.push(`<span class="badge nj">Node.js <span class="detail">${v.nodejs.status === "upcoming" ? "release coming" : esc(v.nodejs.highest || "release")}</span></span>`);
   if (v.proxmox) b.push(`<span class="badge px">Proxmox <span class="detail">${v.proxmox.advisories.length === 1 ? "advisory" : `${v.proxmox.advisories.length} advisories`}</span></span>`);
+  if (v.maker) b.push(`<span class="badge mk">${esc(v.maker.product)} <span class="detail">${v.maker.openIds.length === 1 ? "advisory" : `${v.maker.openIds.length} advisories`}</span></span>`);
   if (v.primary.source === "cverec") b.push(`<span class="badge cr">CVE record</span>`);
   if (v.truenas) b.push(`<span class="badge tn">TrueNAS <span class="detail">${v.truenas.level === "none" ? "not affected" : v.truenas.rating ? `impact ${esc(v.truenas.rating.toLowerCase())}` : "notice"}</span></span>`);
   if (v.exploit) b.push(`<span class="badge ex">${{ metasploit: "Metasploit", exploitdb: "Exploit-DB", poc: "GitHub" }[v.exploit]} <span class="detail">${v.exploit === "poc" ? "proof of concept" : "exploit"}</span></span>`);
@@ -552,6 +556,19 @@ function pxBox(v) {
   }).join("");
 }
 
+function mkBox(v) {
+  const m = v.maker;
+  if (!m) return "";
+  const open = new Set(m.openIds);
+  const row = (a) => `<li>${link(a.link, a.title, a.summary)} <span class="muted">${esc([a.severity, a.cvss != null ? `CVSS ${a.cvss.toFixed(1)}` : "", a.cve || "no CVE"].filter(Boolean).join(" · "))}</span></li>`;
+  const rest = m.advisories.filter((a) => !open.has(a.id));
+  return `<div class="box src-mk"><h4><span class="badge mk">${esc(m.product)}</span> security advisories · ${esc(day(m.published))}</h4>
+    ${m.fixes.length ? `<div class="kv"><span class="k">Fixed in</span><span><b>${esc(m.fixes.slice(0, 6).join(", "))}</b></span></div>` : ""}
+    <ul class="small plain vm-sections">${m.advisories.filter((a) => open.has(a.id)).map(row).join("")}</ul>
+    ${rest.length ? `<p class="small muted">Fixed in your version, or not affecting it:</p><ul class="small plain vm-sections">${rest.map(row).join("")}</ul>` : ""}
+    <p class="small muted">${link(m.page, m.key === "smartermail" ? "All release notes" : "All advisories on GitHub")}</p></div>`;
+}
+
 function crBox(v) {
   if (v.primary.source !== "cverec") return "";
   const x = v.primary.extra;
@@ -674,7 +691,7 @@ const ITEM_LABEL = {
   ubuntu: (i) => i.headline || "Ubuntu notice", msrc: () => "Microsoft", truenas: () => "TrueNAS",
   fortinet: (i) => `Fortinet ${i.extra?.id || "advisory"}`, vmsa: (i) => i.extra?.id || "VMware advisory",
   nodejs: (i) => `Node.js release, ${day(i.published)}`,
-  proxmox: () => "Proxmox advisories", cverec: () => "CVE record",
+  proxmox: () => "Proxmox advisories", maker: () => "maker's advisory", cverec: () => "CVE record",
 };
 
 // A link to one part of a page: its heading's anchor, or else (older advisories, stored
@@ -765,7 +782,7 @@ function renderDrawer(id, keepScroll) {
       <h3>${esc(v.title)}</h3>
       <p class="d-why">${v.why}</p>
     </div>
-    <div class="d-body">${triageBox(v)}${originBox(v)}${cfBox(v)}${cisaBox(v)}${vcBox(v)}${msBox(v)}${fnBox(v)}${vmBox(v)}${njBox(v)}${pxBox(v)}${crBox(v)}${tnBox(v)}${exploitBox(v)}${ubuBox(v)}${scoresBox(v)}</div>`;
+    <div class="d-body">${triageBox(v)}${originBox(v)}${cfBox(v)}${cisaBox(v)}${vcBox(v)}${msBox(v)}${fnBox(v)}${vmBox(v)}${njBox(v)}${pxBox(v)}${mkBox(v)}${crBox(v)}${tnBox(v)}${exploitBox(v)}${ubuBox(v)}${scoresBox(v)}</div>`;
   drawer.hidden = false;
   $("#scrim").hidden = false;
   if (keepScroll) drawer.scrollTop = scroll;
@@ -1015,8 +1032,14 @@ function invCoverage(c) {
   if (!c) return "";
   const rec = c.records.map((x) => `${esc(x.product)} (${x.count})`).join(", ");
   if (!c.known) return `<div class="inv-cover unknown"><b>Name not confirmed.</b> Every new CVE record is checked for it, but nothing Heads Up has read so far uses this name. Either it had no recent vulnerabilities or it's called something else: look up an old CVE of the product and use the name written there.</div>`;
-  const from = [...c.own.map((x) => `<b>${esc(x)}</b>`), c.leftOut ? "" : rec ? `CVE records, last 30 days: ${rec}` : "CVE records (none in the last 30 days)", "CISA and VulnCheck when exploited"].filter(Boolean);
+  const makers = (c.makers || []).map((x) => `<b>${link(x.url, `${x.name} advisories`)}</b> (${!x.read ? "not read yet" : x.count ? `${x.count} so far` : "none published so far"})`);
+  const from = [...c.own.map((x) => `<b>${esc(x)}</b>`), ...makers, c.leftOut ? "" : rec ? `CVE records, last 30 days: ${rec}` : "CVE records (none in the last 30 days)", "CISA and VulnCheck when exploited"].filter(Boolean);
   return `<div class="inv-cover">Covered by ${from.join(" · ")}</div>`;
+}
+
+function invLinks(c, name) {
+  const all = [...((c || {}).links || []), { label: "CVE search", url: `https://www.cve.org/CVERecord/SearchResults?query=${encodeURIComponent(name)}` }];
+  return `<div class="inv-cover">Look it up: ${all.map((x) => link(x.url, x.label)).join(" · ")}</div>`;
 }
 
 // entries with a warning or error first, so they're seen; the rest stay alphabetical
@@ -1034,6 +1057,7 @@ function invRow(e) {
       <div class="chips">${e.terms.map((t) => `<span class="chip">${esc(t)}</span>`).join("")}</div>
       ${e.note ? `<div class="small">${esc(e.note)}</div>` : ""}
       ${invCoverage((invData.coverage || {})[e.id])}
+      ${invLinks((invData.coverage || {})[e.id], e.name)}
       ${invFindings(found.filter((f) => (invData.coverage || {})[e.id]?.known !== false || !f.text.startsWith("Nothing in the feeds has named")))}
       <div class="meta">${n ? `<b>${n}</b> open item${n === 1 ? "" : "s"} right now` : "Nothing open right now"} · added by ${esc(e.by)}</div></div>
     ${invData.canEdit ? `<div class="hook-actions"><button class="ghost" data-inv-edit="${e.id}">Edit</button>
@@ -1060,8 +1084,12 @@ function invFormBox(e) {
         <li><b>VMware</b>: vCenter <code>8.0 U3m</code> or <code>8.0.3.01200</code>; ESXi <code>8.0 U3k build 25595708</code>.</li>
         <li><b>Node.js</b>: <code>24.22.2</code>, or <code>24.x</code> for a whole line.</li>
         <li><b>Ubuntu</b>: the release, e.g. <code>24.04</code>; notices that don't cover it no longer count as WE RUN.</li>
+        <li><b>SmarterMail</b>: the build, e.g. <code>Build 9847</code>.</li>
+        <li><b>n8n, Traefik, SFTPGo, Nextcloud, PHP and anything with a GitHub repository</b>: the full version, e.g. <code>2.50.6</code>.</li>
         <li><b>Anything else</b>: compared with the CVE records when they name exactly this product and give plain version numbers (e.g. <code>2.50.6</code>); otherwise it's a note.</li>
       </ul></div>
+    <label>GitHub repository (optional)<input name="repo" maxlength="150" value="${esc(e.repo || "")}" placeholder="owner/name, for open-source products"></label>
+    <p class="help small">Reads the project's own security advisories, also the ones that never get a CVE. n8n, Traefik, SFTPGo, Nextcloud, Docker, PHP, Owncast and Restreamer are built in: leave it empty for those.</p>
     <label>Note (optional)<input name="note" maxlength="200" value="${esc(e.note || "")}" placeholder="e.g. 2 firewalls at HQ, owner: network team"></label>
     <p class="err" id="inv-err"></p>
     <div class="actions"><button type="button" class="ghost" id="inv-cancel">Cancel</button><button class="primary">${isNew ? "Add" : "Save"}</button></div>
@@ -1080,7 +1108,7 @@ function schedulePreview(form) {
     if (!box) return;
     if (!terms && !form.version.value.trim()) { box.innerHTML = ""; const c = $("#inv-form-checks"); if (c) c.innerHTML = ""; return; }
     // the version counts too: items it already has the fix for are Done, not open
-    const r = await post("/api/inventory/preview", { id: invForm?.id, terms, name: form.name.value, version: form.version.value });
+    const r = await post("/api/inventory/preview", { id: invForm?.id, terms, name: form.name.value, version: form.version.value, repo: form.repo.value });
     const j = await r.json().catch(() => ({ count: 0, fixed: 0, examples: [] }));
     if (!$("#inv-preview")) return;
     const checks = $("#inv-form-checks");
@@ -1120,7 +1148,7 @@ function renderInventory() {
     form.onsubmit = async (ev) => {
       ev.preventDefault();
       const r = await post("/api/inventory/save", { id: invForm.id, name: form.name.value, terms: invTerms(form),
-        version: form.version.value, note: form.note.value });
+        version: form.version.value, note: form.note.value, repo: form.repo.value });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
         // version errors are already listed under the version box
