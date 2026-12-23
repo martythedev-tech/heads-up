@@ -12,6 +12,9 @@ when boxes differ). Fortinet and TrueNAS advisories are checked against them
 every version you run is fixed for moves to Done.
 For Microsoft products the box takes the month you're patched through
 ("2026-11"), compared with the Patch Tuesday that fixed each CVE.
+Every new CVE record is matched too (cvelist.py), by the vendor and product it
+names, so a product without a source of its own is still covered (coverage.py
+says how, per entry).
 Other sources don't publish fixed versions in a usable form, so for them it
 stays a note.
 """
@@ -99,6 +102,10 @@ def product_text(it):
         parts = ["VMware", *(extra.get("products") or tags)]
     elif src == "nodejs":
         parts = ["Node.js", "nodejs"]
+    elif src == "proxmox":
+        parts = ["Proxmox VE", "Proxmox Virtual Environment"]
+    elif src == "cverec":
+        parts = [extra.get("vendor"), *(extra.get("products") or tags)]
     elif src == "truenas":
         parts = [] if extra.get("level") == "none" else ["TrueNAS"]   # TrueNAS says it's not affected
     elif src == "ubuntu":
@@ -127,6 +134,10 @@ def suggestions(items, limit=400):
             c.update(extra.get("products") or [])
         elif src == "nodejs":
             c["Node.js"] += 1
+        elif src == "proxmox":
+            c["Proxmox"] += 1
+        elif src == "cverec":
+            c.update(extra.get("products") or [])
         elif src == "truenas":
             c["TrueNAS"] += 1
     return [n for n, _ in c.most_common(limit) if 2 <= len(n) <= 60]

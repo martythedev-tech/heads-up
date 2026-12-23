@@ -115,7 +115,7 @@ def _vendor_of(it):
         return "ms"
     if src in ("kev", "vulncheck"):
         return "ms" if (it.get("title") or "").lower().startswith("microsoft") else "other"
-    if src in ("fortinet", "vmsa", "nodejs", "truenas", "ubuntu"):
+    if src in ("fortinet", "vmsa", "nodejs", "truenas", "ubuntu", "proxmox", "cverec"):
         return "other"
     return None   # Zero Wire articles: the title doesn't say whose product it is
 
@@ -199,6 +199,11 @@ def check(entry, ctx, others=()):
         for major, _ in vers:
             if ctx["nodeLines"] and major not in ctx["nodeLines"]:
                 out.append(_e(f"There's no Node.js {major} in the Node.js release schedule."))
+        return out
+
+    if any(it["source"] == "proxmox" for it in matched):
+        out.append(_n("Kept as a note: Proxmox fixes single packages, so the version alone doesn't say what's "
+                      "patched. Mark its items Patched once every node is updated."))
         return out
 
     parsed = VS.parse(version)

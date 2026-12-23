@@ -1,0 +1,189 @@
+<html><!-- cut down from the real thread, 2026-12-23 -->
+<div data-lb-id="post-878811"
+		 data-lb-caption-desc="ProxmoxSecurityAdvisory &middot; Dec 21, 2026 at 14:48">
+
+		
+
+		<article class="message-body js-selectToQuote">
+			
+				
+			
+			
+			<div itemprop="text">
+				
+					<div class="bbWrapper"><h3 class="bbHeading"><a class="u-anchorTarget" name="-subject-psa-2026-00136-1-command-injection-via-inconsistent-parsing-of-subnet-identifier"></a>Subject: PSA-2026-00136-1: Command injection via inconsistent parsing of subnet identifier&#8203;<a class="hoverLink" href="#-subject-psa-2026-00136-1-command-injection-via-inconsistent-parsing-of-subnet-identifier" title="Permanent link"></a></h3><br />
+<b>Advisory date</b>: 2026-12-21<br />
+<br />
+<b>Packages</b>: libpve-network-api-perl<br />
+<br />
+<b>Details</b>:<br />
+<br />
+Different splitting behaviour in different parsers handling PVE SDN subnet identifiers could be abused to trick a PVE host into executing arbitrary commands. A privilege level of <code class="bbCodeInline">PVESDNAdmin</code> or equivalent is needed to execute such an attack.<br />
+<br />
+This issue was reported privately by Adel Assakaf &lt;<a href="mailto:adel@escape.tech">adel@escape.tech</a>&gt;, and additionally by Nathan Xavier Golez.<br />
+<br />
+<b>Fixed in</b>:<br />
+- libpve-network-api-perl &gt;= 1.6.16</div>
+				
+			</div>
+			
+			<div class="js-selectToQuoteEnd">&nbsp;</div>
+			
+				
+			
+		</article>
+<div data-lb-id="post-878881"
+		 data-lb-caption-desc="ProxmoxSecurityAdvisory &middot; Dec 22, 2026 at 13:14">
+
+		
+
+		<article class="message-body js-selectToQuote">
+			
+				
+			
+			
+			<div itemprop="text">
+				
+					<div class="bbWrapper"><h3 class="bbHeading"><a class="u-anchorTarget" name="-subject-psa-2026-00140-1-handling-of-passwordless-or-expired-pam-accounts"></a>Subject: PSA-2026-00140-1: Handling of passwordless or expired PAM accounts&#8203;<a class="hoverLink" href="#-subject-psa-2026-00140-1-handling-of-passwordless-or-expired-pam-accounts" title="Permanent link"></a></h3><br />
+<b>Advisory date</b>: 2026-12-22<br />
+<br />
+<b>Packages</b>: libpve-access-control, pmg-api, librust-proxmox-auth-api-dev, proxmox-backup-server, proxmox-datacenter-manager<br />
+<br />
+<b>Details</b>:<br />
+<br />
+Proxmox VE, Proxmox Backup Server, Proxmox Mailgateway and Proxmox Datacenter Manager can be configured to allow logins via PAM for an explicitly configured subset of PAM accounts (by adding corresponding entries to the product-specific user configuration file). For Proxmox Mailgateway, only the <code class="bbCodeInline">root@pam</code> user can be enabled this way.<br />
+<br />
+PAM allows setting an account passwordless (via <code class="bbCodeInline">passwd -d</code>), which does not disable the account. PAM also allows locking an account (via <code class="bbCodeInline">passwd -l</code>), which sets an invalid password hash, disabling password-based logins as a result. PAM also allows setting an expiry date for accounts. None of these options are exposed via product APIs, they require manual calls to <code class="bbCodeInline">passwd</code> or other manual modifications of the PAM database.<br />
+<br />
+<b>Note</b>: Regular, active PAM accounts, locked PAM accounts or PAM accounts not enabled in the product&#039;s user configuration (such as system accounts) are not affected by any of the issues described below.<br />
+<br />
+Proxmox VE, Proxmox Backup Server, Proxmox Mailgateway and Proxmox Datacenter Manager accepted logins for PAM accounts using arbitrary passwords if *all of the following conditions were met*:<br />
+<br />
+- a user entry corresponding to the PAM account must be explicitly configured in PVE/PBS/PMG/PDM&#039;s user configuration<br />
+- the PAM account must exist<br />
+- the PAM account must be set &quot;passwordless&quot; at the PAM level<br />
+<br />
+Additionally, Proxmox Backup Server and Proxmox Datacenter Manager did not verify expiry settings at the PAM level, allowing logins for configured PAM accounts that had expired (e.g., via <code class="bbCodeInline">passwd -e &lt;user&gt;</code> or <code class="bbCodeInline">passwd -i &lt;days&gt; &lt;user&gt;</code>). This issue only affected expiration set at the PAM level, the expiration settings in PBS/PDM which are available for configuration over the API/UI were not affected, and checked first.<br />
+<br />
+The issue with passwordless accounts was reported as public bug report. The second issue for Proxmox Backup Server and Proxmox Datacenter Manager was found internally.<br />
+<br />
+Miikie &lt;<a href="mailto:miikieyes@proton.me">miikieyes@proton.me</a>&gt; reported the issue based on changes in git while the fixes were being rolled out.<br />
+<br />
+<b>Fixed in</b>:<br />
+- libpve-access-control &gt;= 9.2.5<br />
+- pmg-api &gt;= 9.1.11<br />
+- librust-proxmox-auth-api-dev &gt;= 1.0.6-1<br />
+- proxmox-backup-server &gt;= 4.2.16-3<br />
+- proxmox-datacenter-manager &gt;= 1.2.2</div>
+				
+			</div>
+			
+			<div class="js-selectToQuoteEnd">&nbsp;</div>
+			
+				
+			
+		</article>
+<div data-lb-id="post-878896"
+		 data-lb-caption-desc="ProxmoxSecurityAdvisory &middot; Dec 22, 2026 at 17:21">
+
+		
+
+		<article class="message-body js-selectToQuote">
+			
+				
+			
+			
+			<div itemprop="text">
+				
+					<div class="bbWrapper"><h3 class="bbHeading"><a class="u-anchorTarget" name="-subject-psa-2026-00144-1-spiceterm-and-vncterm-code-execution-vulnerabilities"></a>Subject: PSA-2026-00144-1: spiceterm and vncterm code execution vulnerabilities&#8203;<a class="hoverLink" href="#-subject-psa-2026-00144-1-spiceterm-and-vncterm-code-execution-vulnerabilities" title="Permanent link"></a></h3><br />
+<b>Advisory date</b>: 2026-12-22<br />
+<br />
+<b>Packages</b>: spiceterm, vncterm<br />
+<br />
+<b>Details</b>:<br />
+<br />
+Multiple issues were found in spiceterm and vncterm, the code reponsible for providing virtual consoles via VNC and SPICE.<br />
+<br />
+The issues allowed an authenticated attacker with access to such consoles to run arbitrary code as root user on the host.<br />
+<br />
+xterm.js-based consoles were not affected.<br />
+<br />
+These issues were found and privately reported by John JEAN (Wargan).<br />
+<br />
+<b>Fixed in</b>:<br />
+- spiceterm &gt;= 3.4.3<br />
+- vncterm &gt;= 1.9.3<br />
+<br />
+<b>References</b>:<br />
+- <a href="https://johnjean.io/advisories/proxmox-ve-hypervisor-takeover-from-console/" target="_blank" class="link link--external" rel="nofollow ugc noopener">https://johnjean.io/advisories/proxmox-ve-hypervisor-takeover-from-console/</a><br />
+- <a href="https://github.com/LibVNC/libvncserver/security/advisories/GHSA-h6cx-vwvv-2xf4" target="_blank" class="link link--external" rel="nofollow ugc noopener">https://github.com/LibVNC/libvncserver/security/advisories/GHSA-h6cx-vwvv-2xf4</a><br />
+- CVE-2026-157310<br />
+- CVE-2026-157311<br />
+- CVE-2026-157312<br />
+- CVE-2026-157313<br />
+- CVE-2026-157866</div>
+				
+			</div>
+			
+			<div class="js-selectToQuoteEnd">&nbsp;</div>
+			
+				
+			
+		</article>
+<ul class="pageNav-main">
+		
+
+	
+		<li class="pageNav-page "><a href="/threads/proxmox-virtual-environment-security-advisories.149331/">1</a></li>
+	
+
+
+		
+			
+				<li class="pageNav-page pageNav-page--skip pageNav-page--skipStart">
+					<a data-xf-init="tooltip" title="Go to page"
+						data-xf-click="menu"
+						role="button" tabindex="0" aria-expanded="false" aria-haspopup="true">…</a>
+					
+
+	<div class="menu menu--pageJump" data-menu="menu" aria-hidden="true">
+		<div class="menu-content">
+			<h4 class="menu-header">Go to page</h4>
+			<div class="menu-row" data-xf-init="page-jump" data-page-url="/threads/proxmox-virtual-environment-security-advisories.149331/page-%page%">
+				<div class="inputGroup inputGroup--numbers">
+					<div class="inputGroup inputGroup--numbers inputNumber" data-xf-init="number-box"><input type="number" class="input input--number js-numberBoxTextInput input input--numberNarrow js-pageJumpPage" value="4"  min="1" max="7" step="1" required="required" data-menu-autofocus="true" /></div>
+					<span class="inputGroup-text"><button type="button" class="button js-pageJumpGo"><span class="button-text">Go</span></button></span>
+				</div>
+			</div>
+		</div>
+	</div>
+
+				</li>
+			
+		
+
+		
+			
+
+	
+		<li class="pageNav-page pageNav-page--earlier"><a href="/threads/proxmox-virtual-environment-security-advisories.149331/page-5">5</a></li>
+	
+
+		
+			
+
+	
+		<li class="pageNav-page pageNav-page--earlier"><a href="/threads/proxmox-virtual-environment-security-advisories.149331/page-6">6</a></li>
+	
+
+		
+
+		
+
+		
+
+	
+		<li class="pageNav-page pageNav-page--current "><a href="/threads/proxmox-virtual-environment-security-advisories.149331/page-7">7</a></li>
+	
+
+	</ul></html>

@@ -28,7 +28,7 @@ async def main():
     db = app.db_open()
     f = app.Fetcher(db)
     f.session = ClientSession(headers={"User-Agent": app.UA}, timeout=ClientTimeout(total=60))
-    jobs = {"zerowire": f.zero_wire, "kev": f.kev, "ubuntu": f.ubuntu, "msrc": f.msrc, "truenas": f.truenas, "fortinet": f.fortinet}
+    jobs = {"zerowire": f.zero_wire, "kev": f.kev, "ubuntu": f.ubuntu, "msrc": f.msrc, "truenas": f.truenas, "fortinet": f.fortinet, "cvelist": f.cvelist, "proxmox": f.proxmox}
     for name, job in jobs.items():
         try:
             await job()

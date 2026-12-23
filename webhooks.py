@@ -16,6 +16,7 @@ Events:
   fortinet Fortinet published advisories for your Fortinet products (or exploited ones)
   vmware   Broadcom published a new VMware security advisory (VMSA)
   nodejs   the Node.js project announced security releases, or released them
+  proxmox  Proxmox published new Proxmox VE advisories
   source   Heads Up or one of its sources stopped working, or recovered
 """
 import asyncio
@@ -41,10 +42,11 @@ EVENTS = {"act": "New in Act now", "soon": "New in Patch soon",
           "fortinet": "New Fortinet advisories for your products",
           "vmware": "New VMware security advisory",
           "nodejs": "Node.js security release",
+          "proxmox": "New Proxmox VE security advisories",
           "source": "Heads Up or a source stops working"}
 DEFAULT_EVENTS = ["act", "updated", "source"]
-COLORS = {"act": "#d93a40", "soon": "#d26a00", "updated": "#e8730c", "status": "#23885a", "test": "#2f6fed", "patch": "#0e7a55", "routing": "#6250d6", "truenas": "#0095d5", "fortinet": "#c8312b", "vmware": "#607078", "nodejs": "#43853d", "source": "#8b929c"}
-ICONS = {"act": "🔴", "soon": "🟠", "updated": "📝", "status": "✅", "test": "👋", "patch": "🩹", "routing": "🛰️", "truenas": "🗄️", "fortinet": "🧱", "vmware": "🖥️", "nodejs": "⬢", "source": "⚠️"}
+COLORS = {"act": "#d93a40", "soon": "#d26a00", "updated": "#e8730c", "status": "#23885a", "test": "#2f6fed", "patch": "#0e7a55", "routing": "#6250d6", "truenas": "#0095d5", "fortinet": "#c8312b", "vmware": "#607078", "nodejs": "#43853d", "proxmox": "#e57000", "source": "#8b929c"}
+ICONS = {"act": "🔴", "soon": "🟠", "updated": "📝", "status": "✅", "test": "👋", "patch": "🩹", "routing": "🛰️", "truenas": "🗄️", "fortinet": "🧱", "vmware": "🖥️", "nodejs": "⬢", "proxmox": "📦", "source": "⚠️"}
 BATCH_LIMIT = 4   # more events than this for one webhook in one go -> one summary message
 
 SCHEMA = """

@@ -21,7 +21,7 @@ def db():
     d.row_factory = sqlite3.Row
     d.executescript(app.SCHEMA)
     d.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
-    for m in (app.INV, app.TN, app.FN, app.VMSA, app.NJ, app.MS):
+    for m in (app.INV, app.TN, app.FN, app.VMSA, app.NJ, app.MS, app.PX, app.CL):
         m.migrate(d)
     return d
 
@@ -98,6 +98,24 @@ def test_cisa_ubuntu_and_microsoft():
     assert SC.check_msrc(d, NOW) == []
 
 
+def test_proxmox_and_cve_records():
+    d = db()
+    page = "<h3>Subject: PSA-2026-00144-1: x</h3> see also PSA-2026-00120-1"
+    assert SC.check_proxmox(d, page, NOW) == []                  # not read yet
+    d.execute("INSERT INTO sources(name, ok_at) VALUES('proxmox', ?)", (NOW,))
+    d.execute("INSERT INTO proxmox(id) VALUES('PSA-2026-00142-1')")
+    assert SC.check_proxmox(d, page, NOW) == ["Proxmox: 1 of the newest advisories weren't read (PSA-2026-00144-1)"]
+    d.execute("INSERT INTO proxmox(id) VALUES('PSA-2026-00144-1')")
+    assert SC.check_proxmox(d, page, NOW) == []
+    assert SC.check_proxmox(d, "<html>Just a moment</html>", NOW) == ["Proxmox: the advisory thread's last page names no advisories"]
+
+    assert SC.check_cvelist(d, NOW) == []
+    d.execute("INSERT INTO cvelist(cve, published) VALUES('CVE-2026-1', '2026-12-18')")
+    assert SC.check_cvelist(d, NOW) == ["CVE records: the newest one stored is from 2026-12-18"]
+    d.execute("INSERT INTO cvelist(cve, published) VALUES('CVE-2026-2', '2026-12-22')")
+    assert SC.check_cvelist(d, NOW) == []
+
+
 def test_a_site_that_does_not_answer_is_skipped_not_reported():
     d = db()
 
@@ -106,7 +124,8 @@ def test_a_site_that_does_not_answer_is_skipped_not_reported():
             raise OSError("no route")
     findings, skipped = asyncio.run(SC.run(d, Down(), ["noble"], "2024-01-01", log=lambda *a: None, now=NOW))
     # Microsoft needs no fetch (it checks what's stored), the rest are skipped
-    assert len(skipped) == 7 and findings == ["Microsoft: the 2026-Dec Patch Tuesday isn't stored"]
+    # and so do the CVE records (none stored yet: nothing to say)
+    assert len(skipped) == 8 and findings == ["Microsoft: the 2026-Dec Patch Tuesday isn't stored"]
 
 
 def test_alert_wording():

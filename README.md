@@ -37,6 +37,8 @@ Sources, each with its own colour on the page:
 - **Fortinet**: [PSIRT advisories](https://www.fortiguard.com/psirt) (RSS + each advisory's CSAF file, every 6 h), filtered to the products in `HU_FORTINET_PRODUCTS` (default `FortiOS,FortiAnalyzer,FortiClient`; a name covers its variants such as FortiClientWindows and FortiClientEMS, not the Cloud/PaaS services). Entries show Fortinet's CVSS, fixed versions per release line, and workarounds or IPS virtual patches. An advisory Fortinet marks "exploited in the wild" counts as exploited (For awareness if it's for a product you don't run). Fortinet's statements on other software (e.g. Linux kernel) are attached to existing entries. A "New Fortinet advisories for your products" webhook event sends one message per batch
 - **VMware (Broadcom)**: [VMware security advisories](https://support.broadcom.com/web/ecx/security-advisory?segment=VC) (VMSAs, every 3 h). Broadcom posts a VMSA before the CVE records behind it go live, so this is often the first word of a VMware bug. The portal has no feed; each advisory is a plain page under a running notification number shared by all Broadcom divisions, so Heads Up reads the numbers after the newest one it knows (stopping after 40 unused ones, at most 150 pages a run, 1 s apart) and re-reads advisories from the last 60 days once a day for revisions. Numbers that were unused, up to 1000 below the newest, are read again every 6 hours: Broadcom reserves a number days before it publishes the advisory. Pages that answer with Cloudflare's browser check are other divisions' advisories and are skipped, never pushed through; if every page asks for it, the source reports an error. Each VMSA becomes one entry (last 365 days) with Broadcom's per-CVE scores, its sections, and an "exploited in the wild" note counted as exploited. Its response matrix gives the vCenter/ESXi fixed versions for What we run (it wins over the CVE records). A VMSA for VMware products not on What we run stays in For awareness. A "New VMware security advisory" webhook event sends one message per advisory
 - **Node.js**: the project's [security releases](https://nodejs.org/en/blog/vulnerability) (RSS + each release page, every 3 h). The project announces a security release about a week ahead (which release lines, how many high/medium/low issues), so the entry shows up then and fills in on release day: each issue with its severity, CVEs and the release lines it affects, the fixed version per line and the dependency updates. Releases from the last 365 days are on the list (older ones are in search); pages from the last 30 days are read again once a day. The [release schedule](https://github.com/nodejs/Release) (daily) says which lines were still supported on release day, so for What we run a line the release leaves out is end-of-life (affected, no fix) or not affected. A release stays in For awareness when Node.js isn't on What we run. A "Node.js security release" webhook event sends one message when a release is announced and one when it's out
+- **Proxmox**: [Proxmox VE security advisories](https://forum.proxmox.com/threads/proxmox-virtual-environment-security-advisories.149331/) (every 3 h, read from the forum thread's last pages: its RSS feed doesn't list single advisories). Most never get a CVE. The advisories of one day are one entry (last 45 days) with the fixed package versions; one posted after its entry was marked Patched starts a new entry. Proxmox gives no severity: the score comes from the CVE record (found by number, or by the same package and fixed version), and without one, wording such as "code execution" or "privilege escalation" counts as serious when Proxmox is on What we run. Only the Proxmox VE thread is read; Backup Server, Mail Gateway and Datacenter Manager are covered by their CVE records. A "New Proxmox VE security advisories" webhook event sends one message per batch
+- **CVE records**: every new record on the official [CVE list](https://github.com/CVEProject/cvelistV5) (hourly files on GitHub), matched against What we run by the vendor and product it names. This covers any product, also ones without a source of their own, with nothing to program: add it to What we run and its CVEs of the last 30 days show up at once. All records are kept for 30 days and matched on the server; the list of what you run is never sent anywhere. A vendor's CVEs of one day are one entry (a Chrome release is one update, not 200), and a CVE another source already has stays there. Microsoft (its monthly updates cover it) and the Linux kernel (over 100 records a day; your distribution's notices cover it) are left out. A new install reads the last 30 days over a few hours; while it catches up only Act now sends alerts
 - **Exploit code**: [Metasploit](https://github.com/rapid7/metasploit-framework) exploit modules and [Exploit-DB](https://www.exploit-db.com) entries (daily), and proof-of-concept repositories on GitHub via [PoC-in-GitHub](https://github.com/nomi-sec/PoC-in-GitHub)
 - Scores per CVE: severity from [NVD](https://nvd.nist.gov) (CVSS; looked up 40 per hour, so a long list takes a while to fill in, and not for CVEs known only from Ubuntu notices, which have Ubuntu's priority instead), using Microsoft's or Fortinet's own score until NVD has one; and exploit chance from [FIRST EPSS](https://www.first.org/epss/) with its trend over the last month
 
@@ -116,6 +118,13 @@ affected"); inside one says what to upgrade to. When the record can't tell,
 the version is a note. Editing the list doesn't
 send webhook alerts for the entries it moves.
 
+Each entry says **where its alerts come from**: the vendor sources that cover
+it, what the CVE records of the last 30 days call it, and CISA/VulnCheck when
+something is exploited. "Name not confirmed" means nothing Heads Up has read
+uses the entry's words: either the product had no recent vulnerabilities, or
+CVE records call it something else. Look up an old CVE of the product and use
+the name written there.
+
 Each entry is **checked as you type** (and again on the saved list), against
 data Heads Up already has. A version that can't be read the way its source
 needs it can't be saved: Windows "11" instead of a patch month, a month that
@@ -179,7 +188,7 @@ itself and the `ca.crt` download work without an account.
   Tested on Ubuntu 26.04; Ubuntu 24.04 and Debian 12 or newer work the same way.
 - Outbound HTTPS from the server to radar.cloudflare.com, api.cloudflare.com,
   cisa.gov, ubuntu.com, api.osv.dev, api.first.org, services.nvd.nist.gov,
-  api.msrc.microsoft.com, cveawg.mitre.org, security.truenas.com, filestore.fortinet.com, support.broadcom.com, nodejs.org, gitlab.com (Exploit-DB), raw.githubusercontent.com, api.github.com
+  api.msrc.microsoft.com, cveawg.mitre.org, security.truenas.com, filestore.fortinet.com, support.broadcom.com, nodejs.org, forum.proxmox.com, gitlab.com (Exploit-DB), raw.githubusercontent.com, api.github.com, github.com, release-assets.githubusercontent.com (CVE records)
   and (with a token) api.vulncheck.com / serve.vulncheck.com.
 - Two free ports: **9443** (the dashboard, HTTPS) and **9080** (redirects to
   HTTPS and serves the certificate to trust). Both can be changed.
@@ -306,13 +315,14 @@ choice of what to be told about:
 - **New Fortinet advisories for your products**: one message per batch
 - **New VMware security advisory**: Broadcom published a VMSA: its worst issues and scores, and which of your products it names
 - **Node.js security release**: the Node.js project announced security releases, and again when they're out: severities, fixed versions, and what that means for the Node.js versions you run
+- **New Proxmox VE security advisories**: one message per batch, with the fixed package versions
 - **Heads Up or a source stops working**: a source keeps failing past its next
   retry or goes quiet, or Heads Up itself is down or hung (checked every 5
   minutes by a separate watchdog). One message when it breaks, one when it
   recovers. The watchdog runs on the same server, so it can't report the server
   being off: to catch that, point an outside monitor at `/api/health`
   - Once a day Heads Up also checks that the newest entries on each site made it
-    in (Cloudflare, CISA, Ubuntu, Node.js, TrueNAS, Fortinet, the month's Patch
+    in (Cloudflare, CISA, Ubuntu, Node.js, TrueNAS, Fortinet, Proxmox, the CVE records, the month's Patch
     Tuesday, and VMSAs listed in Broadcom's GitHub repo), reading the sites with
     plain patterns of its own rather than the sources' parsers. A source can keep
     "working" and still miss entries when a site changes its format; when that
@@ -447,7 +457,7 @@ one (the keyring entry is `service heads-up purpose admin`).
 A small aiohttp app (`app.py`; grouping in `vulns.py`, alerts in
 `webhooks.py`, accounts in `users.py`, search in `search.py`, source health in
 `health.py` (and the daily feed check in `selfcheck.py`), backups in `backups.py`, the down alert in `watchdog.py`, charts and Radar in `charts.py`,
-exploit code in `exploits.py`, Microsoft in `msrc.py`, TrueNAS in `truenas.py`, Fortinet in `fortinet.py`, VMware advisories in `vmsa.py` (fixed-version checks in `vmware.py`), Node.js security releases in `nodejs.py`, CVE-record version ranges in `cverecord.py`, CVEs in free text and the old-CVE check in `cvetext.py` / `cvecheck.py`, what we run in `inventory.py`, VulnCheck in
+exploit code in `exploits.py`, Microsoft in `msrc.py`, TrueNAS in `truenas.py`, Fortinet in `fortinet.py`, VMware advisories in `vmsa.py` (fixed-version checks in `vmware.py`), Node.js security releases in `nodejs.py`, Proxmox advisories in `proxmox.py`, the CVE list in `cvelist.py`, where each What we run entry is covered in `coverage.py`, CVE-record version ranges in `cverecord.py`, CVEs in free text and the old-CVE check in `cvetext.py` / `cvecheck.py`, what we run in `inventory.py`, VulnCheck in
 `vulncheck.py`, transaction helper in `dbutil.py`) with a static front end and SQLite
 state, run by a hardened systemd unit (`DynamicUser`, read-only system,
 secrets via `systemd-creds`). Run it locally without TLS:

@@ -20,6 +20,8 @@ WATCHED = {
     "fortinet": ("Fortinet", 6 * HOUR, True),
     "vmsa": ("VMware advisories (Broadcom)", 3 * HOUR, True),
     "nodejs": ("Node.js security releases", 3 * HOUR, True),
+    "proxmox": ("Proxmox VE advisories", 3 * HOUR, True),
+    "cvelist": ("the CVE records (GitHub)", HOUR, True),
     "exploits": ("Exploit-DB and Metasploit", 24 * HOUR, True),
     "epss": ("exploit chance (FIRST)", HOUR, True),
     "radar": ("Cloudflare Radar", HOUR, True),

@@ -14,14 +14,15 @@ Groups:
          exploited; for a product you don't run it stays in For awareness)
          A VMware advisory (VMSA) for VMware products not on What we run stays
          in For awareness when the list has entries; so does a Node.js security
-         release when Node.js isn't on it.
+         release when Node.js isn't on it, and Proxmox VE advisories when Proxmox isn't.
   aware  everything else (incl. exploited more than 14 days ago)
   done   marked Patched or Not affected
 
 "What we run" (inventory.py) changes this for products you use:
   act    exploited, whatever its age or source (no "check whether you run it")
   soon   not exploited but serious: CVSS >= 7, Ubuntu high/critical, TrueNAS
-         High/Critical, a Node.js release with high/critical issues, or any Cloudflare briefing
+         High/Critical, a Node.js release with high/critical issues, Proxmox advisories that mean
+         taking over the host, or any Cloudflare briefing
   done   every version you run already has Fortinet's / TrueNAS's / VMware's / Node.js's fix, or the
          month you're patched through is at or after Microsoft's fix
          (versions.py), unless someone set a status by hand
@@ -101,7 +102,7 @@ def build(items, releases, inventory=None):
     out, by_cve = [], {}
 
     def base(p):
-        return {"id": p["id"], "primary": p, "zw": None, "kevs": [], "usns": [], "ms": [], "vcs": [], "tns": [], "fns": [], "vms": [], "njs": [], "usnPrimary": False}
+        return {"id": p["id"], "primary": p, "zw": None, "kevs": [], "usns": [], "ms": [], "vcs": [], "tns": [], "fns": [], "vms": [], "njs": [], "pxs": [], "crs": [], "usnPrimary": False}
 
     def add(v):
         out.append(v)
@@ -193,6 +194,28 @@ def build(items, releases, inventory=None):
                 v["tns"] = [it]
                 add(v)
     for it in items:
+        if it["source"] == "proxmox":
+            # always its own entry: a batch of nine fixes must not disappear into the entry of
+            # one library CVE it shares (that CVE's CISA listing still counts here too)
+            v = base(it)
+            v["pxs"] = [it]
+            add(v)
+    # an advisory that joined another entry covers its other CVEs too
+    in_advisory = {c["id"] for it in items if it["source"] in ("fortinet", "vmsa", "nodejs", "truenas", "proxmox")
+                   for c in it["cves"]}
+    for it in items:
+        if it["source"] == "cverec":
+            # The CVE records are the safety net: a CVE another source already has stays there
+            # (the record only adds that it's your product); what's left is an entry of its own.
+            for v in {id(v): v for v in (by_cve.get(c["id"]) for c in it["cves"]) if v}.values():
+                v["crs"].append(it)
+            left = [c for c in it["cves"] if c["id"] not in by_cve and c["id"] not in in_advisory]
+            if left:
+                it = {**it, "cves": left}
+                v = base(it)
+                v["crs"] = [it]
+                add(v)
+    for it in items:
         if it["source"] != "ubuntu":
             continue
         linked = {}
@@ -210,7 +233,7 @@ def build(items, releases, inventory=None):
     today = datetime.now(timezone.utc).date()
     entries = {e["name"]: e for e in inventory or []}
     for v in out:
-        parts = [v["primary"], v["zw"], *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"]]
+        parts = [v["primary"], v["zw"], *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"], *v["pxs"], *v["crs"]]
         via = {}   # product name -> the sources it matched through
         if matcher:
             for i in {id(i): i for i in parts if i}.values():
@@ -218,7 +241,13 @@ def build(items, releases, inventory=None):
                 # ships a fix for the package (Axis, Puppet...), not that you run it.
                 if i["source"] == "ubuntu" and not v["usnPrimary"]:
                     continue
-                for name in matcher.match(INV.product_text(i)):
+                # CVE records were matched by vendor and product already (cvelist.matches); a day's
+                # records can name several products, so only the ones of this entry's CVEs count
+                names = ([n for n in dict.fromkeys(n for c in v["primary"]["cves"]
+                                                   for n in i["extra"]["matchedBy"].get(c["id"], []))
+                          if n in entries] if i["source"] == "cverec"
+                         else matcher.match(INV.product_text(i)))
+                for name in names:
                     if i["source"] == "ubuntu" and not covers_your_release(entries.get(name), i):
                         continue
                     via.setdefault(name, set()).add(i["source"])
@@ -296,6 +325,8 @@ def describe(v, releases, today, entries=None):
     nj_pages = {i["extra"]["id"]: i["extra"] for i in v["njs"]}
     nj_cve = {c["nodejs"]["id"]: c["nodejs"] for c in cves if c.get("nodejs")}
     nj = max(nj_pages.values() or nj_cve.values(), key=lambda x: x.get("published") or "", default=None)
+    px = v["pxs"][0]["extra"] if v["pxs"] else None
+    cr = v["crs"][0]["extra"] if v["crs"] else None
     exploited = bool(kev_dates) or bool(ms_exploited) or bool(vc_dates) or bool(fn_dates) or bool(vm_dates)
     # CISA's KEV (or VulnCheck's copy of it) says ransomware gangs are known to use one of its CVEs
     ransomware = any((c.get(src) or {}).get("ransomware") == "Known" for c in cves for src in ("kev", "vulncheck"))
@@ -357,8 +388,13 @@ def describe(v, releases, today, entries=None):
     elif p["source"] == "vmsa":
         title = p["title"] if "vmware" in p["title"].lower() else f"VMware: {p['title']}"
         desc = p["summary"]
-    elif p["source"] == "nodejs":
+    elif p["source"] in ("nodejs", "proxmox"):
         title, desc = p["title"], p["summary"]
+    elif p["source"] == "cverec":
+        # CVEs other entries already have were left to them: count what's here
+        n = len(cves)
+        title = p["title"].replace(f"{cr['count']} vulnerabilities", f"{n} vulnerabilit{'y' if n == 1 else 'ies'}", 1)
+        desc = p["summary"]
     else:
         short = kev_short(p).strip()
         title = f"{p['title']}: {short}" if short else p["title"]
@@ -399,12 +435,14 @@ def describe(v, releases, today, entries=None):
     vm_not_mine = p["source"] == "vmsa" and not ours and bool(entries) and not v["kevs"] and not v["vcs"]
     # A Node.js release when Node.js isn't on What we run (when you list anything)
     nj_not_mine = p["source"] == "nodejs" and not ours and bool(entries) and not v["kevs"] and not v["vcs"]
+    px_not_mine = p["source"] == "proxmox" and not ours and bool(entries) and not v["kevs"] and not v["vcs"]
     # Known only through a TrueNAS impact statement that rates it Low/Medium on
     # TrueNAS: the vendor's rating wins, so at most Patch soon.
     tn_softened = bool(ours) and v.get("oursTrueNASOnly") and bool(tn) and tn.get("level") in ("low", "medium")
     ours_serious = ((cvss or 0) >= 7 or prio in ("high", "critical") or bool(zw)
                     or (bool(tn) and tn.get("level") in ("high", "critical"))
-               or (bool(nj) and nj.get("highest") in ("high", "critical")))
+               or (bool(nj) and nj.get("highest") in ("high", "critical"))
+               or (bool(px) and px["serious"]))
     # An Ubuntu notice whose CVEs were reported exploited long ago (UnRAR 2022, Lua 2025):
     # the Ubuntu update is the action, not an emergency.
     usn_stale = v["usnPrimary"] and exploited and not recent_kev
@@ -425,7 +463,7 @@ def describe(v, releases, today, entries=None):
         group = "aware"
     elif fn_not_mine and not ours:
         group = "aware"
-    elif vm_not_mine or nj_not_mine:
+    elif vm_not_mine or nj_not_mine or px_not_mine:
         group = "aware"
     elif exploited and (cf_urgent or recent_kev):
         group = "act"
@@ -494,6 +532,19 @@ def describe(v, releases, today, entries=None):
                 why += [[" Fixed in ", False], [", ".join(nj["fixes"].values()), True], [".", False]]
         if nj_not_mine:
             why += [[" Node.js isn't on What we run.", False]]
+    elif p["source"] == "proxmox" and px:
+        n = len(px["advisories"])
+        why += [["Proxmox published ", False], [f"{n} security advisor{'y' if n == 1 else 'ies'}", True],
+                [f" on {short_date(px['published'])}.", False]]
+        if cvss is None:
+            why += [[" Proxmox gives no severity" + ("; the wording means taking over the host or its files." if px["serious"] else "."), False]]
+        if px_not_mine:
+            why += [[" Proxmox isn't on What we run.", False]]
+    elif p["source"] == "cverec" and cr:
+        n = len(cves)
+        why += [["New CVE record" + ("s" if n > 1 else ""), True],
+                [f" for {cr['product']}" + (f" (up to CVSS {cvss:.1f})." if cvss is not None and n > 1 else
+                                            f" (CVSS {cvss:.1f})." if cvss is not None else ", not scored yet."), False]]
     elif p["source"] == "truenas" and tn:
         if tn.get("level") == "none":
             why += [["TrueNAS itself is not affected", True],
@@ -543,6 +594,13 @@ def describe(v, releases, today, entries=None):
     if not done and nj and p["source"] != "nodejs":
         why += [[" Node.js: fixed in the ", False], [f"{short_date(nj.get('published'))} security release", True],
                 [f" ({', '.join(nj['fixes'].values())})." if nj.get("fixes") and not vcheck else ".", False]]
+    if not done and px and px["fixes"]:
+        fx = px["fixes"]
+        why += [[" Update your nodes" if not px_not_mine else " Fixed", False], [" (", False],
+                [", ".join(f"{f['package']} {f['version']}" for f in fx[:3]), True],
+                [f" and {len(fx) - 3} more)." if len(fx) > 3 else ").", False]]
+    elif not done and cr and cr["fixes"] and p["source"] == "cverec" and not vcheck:
+        why += [[" Fixed in ", False], [", ".join(cr["fixes"][:4]), True], [".", False]]
     if not done and tn and p["source"] != "truenas" and not tn_softened:
         why += [[" TrueNAS itself is not affected." if tn.get("level") == "none"
                  else f" TrueNAS rates the impact {tn.get('rating') or 'unrated'}.", False]]
@@ -562,6 +620,7 @@ def describe(v, releases, today, entries=None):
 
     reported = [s for s, on in (("Cloudflare", bool(zw)), ("CISA", bool(kev_dates)), ("VulnCheck", bool(vc_dates)),
                                 ("Microsoft", bool(ms_info)), ("TrueNAS", bool(tn)), ("Fortinet", bool(fn)), ("Broadcom", bool(vm)), ("Node.js", bool(nj)),
+                                ("Proxmox", bool(px)), ("CVE records", bool(cr)),
                                 ("Ubuntu", bool(ubuntu["fixed"] or ubuntu["pending"]))) if on]
     return {
         "id": v["id"], "group": group, "title": title, "desc": desc, "why": why,
@@ -582,9 +641,11 @@ def describe(v, releases, today, entries=None):
         "fnIds": [x["id"] for x in v["fns"]], "fortinet": fn, "ours": ours,
         "vmIds": [x["id"] for x in v["vms"]], "vmsa": vm,
         "njIds": [x["id"] for x in v["njs"]], "nodejs": nj,
+        "pxIds": [x["id"] for x in v["pxs"]], "proxmox": px,
+        "crIds": [x["id"] for x in v["crs"]], "cveRecord": cr,
         "microsoft": ms_info[0] if ms_info else None,
         "latest": _max([i.get("updated") or i.get("published") for i in
-                        [zw, *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"]] if i]) or "",
+                        [zw, *v["kevs"], *v["usns"], *v["ms"], *v["vcs"], *v["tns"], *v["fns"], *v["vms"], *v["njs"], *v["pxs"], *v["crs"]] if i]) or "",
         "triage": triage, "versionCheck": vcheck, "autoDone": auto_fixed,
     }
 

@@ -43,6 +43,10 @@
   --src-vm-bg: #e9eef1;
   --src-nj: #3b7a35;
   --src-nj-bg: #e8f3e5;
+  --src-px: #8a3b6b;
+  --src-px-bg: #f6e8f0;
+  --src-cr: #555b66;
+  --src-cr-bg: #eceef1;
   --shadow: 0 1px 2px rgb(16 24 40 / 5%);
   --radius: 8px;
   --mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
@@ -86,6 +90,10 @@
     --src-vm-bg: #1c252c;
     --src-nj: #8cc84b;
     --src-nj-bg: #18270f;
+    --src-px: #e29ac4;
+    --src-px-bg: #2f1626;
+    --src-cr: #b3bac5;
+    --src-cr-bg: #22262c;
     --shadow: none;
     --series-1: #3987e5;
     --series-2: #d95926;
@@ -546,6 +554,12 @@ body.tab-charts #sources, body.tab-charts #filter-bar { display: none; }
 .box.src-vm { border-top: 3px solid var(--src-vm); }
 .badge.nj { background: var(--src-nj-bg); color: var(--src-nj); }
 .box.src-nj { border-top: 3px solid var(--src-nj); }
+.badge.px { background: var(--src-px-bg); color: var(--src-px); }
+.box.src-px { border-top: 3px solid var(--src-px); }
+.badge.cr { background: var(--src-cr-bg); color: var(--src-cr); }
+.box.src-cr { border-top: 3px solid var(--src-cr); }
+.inv-cover { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.inv-cover.unknown { color: var(--text); border-left: 3px solid var(--src-cr); padding-left: 8px; }
 .box .vm-sections { margin: 8px 0 0; }
 .box .vm-sections li { margin: 2px 0; }
 .box .fn-fixes { margin: 0; padding-left: 16px; }

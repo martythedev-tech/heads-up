@@ -24,6 +24,7 @@ from aiohttp import ClientTimeout
 ZERO_WIRE_RSS = "https://radar.cloudflare.com/zero-wire/rss"
 KEV_JSON = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 USN_JSON = "https://ubuntu.com/security/notices.json"
+PROXMOX_LAST_PAGE = "https://forum.proxmox.com/threads/proxmox-virtual-environment-security-advisories.149331/page-9999"
 NODEJS_FEED = "https://nodejs.org/en/feed/vulnerability.xml"
 TRUENAS_FEED = "https://security.truenas.com/index.xml"
 FORTINET_FEED = "https://filestore.fortinet.com/fortiguard/rss/ir.xml"
@@ -171,6 +172,29 @@ def check_vmsa(db, listing, now, seen):
     return [f"VMware: {', '.join(late)} published by Broadcom but not read"] if late else []
 
 
+def check_proxmox(db, page, now):
+    """The advisories the thread's last page names, whatever markup surrounds them."""
+    listed = set(re.findall(r"PSA-\d{4}-\d{5}-\d+", page or ""))
+    if not listed:
+        return ["Proxmox: the advisory thread's last page names no advisories"]
+    row = db.execute("SELECT ok_at FROM sources WHERE name='proxmox'").fetchone()
+    if not row or not row[0]:
+        return []   # not read yet
+    # a mention isn't always its own post ("see also PSA-..."): only newer than the newest stored counts
+    newest = max(has(db, "SELECT id FROM proxmox"), default="")
+    missing = sorted(p for p in listed if p > newest)
+    return [f"Proxmox: {len(missing)} of the newest advisories weren't read ({', '.join(missing[:3])})"] if missing else []
+
+
+def check_cvelist(db, now):
+    """CVE records are published every day of the year: none for two days means they aren't being read."""
+    newest = db.execute("SELECT MAX(published) FROM cvelist").fetchone()[0]
+    if not newest:
+        return []   # not set up yet; the source's own error says so
+    limit = datetime.fromtimestamp(now - 48 * HOUR, timezone.utc).date().isoformat()
+    return [f"CVE records: the newest one stored is from {newest}"] if newest < limit else []
+
+
 # --- running them ---------------------------------------------------------------------
 
 async def _get(session, url, as_json=False, **params):
@@ -219,8 +243,15 @@ async def run(db, session, releases, keep_since, log=print, now=None):
     async def vmsa():
         return check_vmsa(db, await _get(session, VMSA_GITHUB, as_json=True), now, seen)
 
+    async def proxmox():
+        return check_proxmox(db, await _get(session, PROXMOX_LAST_PAGE), now)
+
+    async def cvelist():
+        return check_cvelist(db, now)
+
     for name, fn in (("cloudflare", zw), ("cisa", kev), ("ubuntu", ubuntu), ("nodejs", nodejs),
-                     ("truenas", truenas), ("fortinet", fortinet), ("microsoft", msrc), ("vmware", vmsa)):
+                     ("truenas", truenas), ("fortinet", fortinet), ("microsoft", msrc), ("vmware", vmsa),
+                     ("proxmox", proxmox), ("cve records", cvelist)):
         await step(name, fn)
     db.execute("INSERT OR REPLACE INTO meta VALUES('selfcheck_vmsa_seen', ?)", (json.dumps(seen),))
     return findings, skipped

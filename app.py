@@ -40,10 +40,13 @@ import fortinet as FN
 import inventory as INV
 import versions as VS
 import invcheck as IC
+import coverage as COV
 import vulncheck as VC
 import vmware as VM
 import vmsa as VMSA
 import nodejs as NJ
+import proxmox as PX
+import cvelist as CL
 import ssvc as SSVC
 import selfcheck as SC
 import cvetext as CT
@@ -52,7 +55,7 @@ import users as U
 import vulns as V
 import webhooks as W
 
-VERSION = "0.30.0"
+VERSION = "0.31.0"
 UA = f"heads-up/{VERSION} (internal vulnerability dashboard)"
 HERE = Path(__file__).resolve().parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE / "state"))
@@ -152,6 +155,8 @@ def db_open():
     VM.migrate(db)
     VMSA.migrate(db)
     NJ.migrate(db)
+    PX.migrate(db)
+    CL.migrate(db)
     SSVC.migrate(db)
     CC.migrate(db)
     return db
@@ -290,6 +295,8 @@ class Fetcher:
         self.on_fortinet = None
         self.on_vmsa = None
         self.on_nodejs = None
+        self.on_proxmox = None
+        self.record_quietly = None
         self.rounds = 0
 
     async def get(self, url, *, params=None, as_json=False):
@@ -326,6 +333,9 @@ class Fetcher:
                     ("fortinet", 6 * 3600, self.fortinet),
                     ("vmsa", 3 * 3600, self.vmsa),
                     ("nodejs", 3 * 3600, self.nodejs),
+                    # before proxmox, whose advisories take their CVEs' scores from the records
+                    ("cvelist", 3600, self.cvelist),
+                    ("proxmox", 3 * 3600, self.proxmox),
                     ("enrich", 60 * 60, self.enrich),
                     ("radar", 60 * 60, self.radar),
                     ("backup", 24 * 3600, self.backup),
@@ -353,7 +363,7 @@ class Fetcher:
         if findings:
             source_err(self.db, "selfcheck", "; ".join(findings))
         else:
-            source_ok(self.db, "selfcheck", 8 - len(skipped))
+            source_ok(self.db, "selfcheck", 10 - len(skipped))
 
     async def backup(self):
         kept = await asyncio.to_thread(BK.run, STATE / "heads-up.db", BACKUP_DIR)
@@ -573,6 +583,39 @@ class Fetcher:
         if self.on_nodejs:
             await self.on_nodejs()
 
+    async def proxmox(self):
+        fresh = not self.db.execute("SELECT 1 FROM proxmox LIMIT 1").fetchone()
+        n = await PX.refresh(self.db, self.session)
+        with batch(self.db):
+            ids = []
+            for item in PX.items(self.db):
+                ids.append(item["id"])
+                upsert_item(self.db, item)
+                self.db.executemany("INSERT OR IGNORE INTO cve(id) VALUES(?)", [(c,) for c in item["cves"]])
+            retire_missing(self.db, "proxmox", ids)
+            source_ok(self.db, "proxmox", n)
+        if fresh and self.record_quietly:   # weeks of advisories at once: on the page, not in chat
+            await self.record_quietly()
+        if self.on_proxmox:
+            await self.on_proxmox()
+
+    def sync_cve_records(self):
+        """The CVE records matching What we run, after new records or an edited list."""
+        with batch(self.db):
+            ids = []
+            for item in CL.items(self.db, INV.entries(self.db)):
+                ids.append(item["id"])
+                upsert_item(self.db, item)
+                self.db.executemany("INSERT OR IGNORE INTO cve(id) VALUES(?)", [(c,) for c in item["cves"]])
+            retire_missing(self.db, "cverec", ids)
+
+    async def cvelist(self):
+        n, catching_up = await CL.refresh(self.db, self.session, log=log)
+        self.sync_cve_records()
+        source_ok(self.db, "cvelist", n)
+        if catching_up and self.record_quietly:   # weeks-old records arriving for the first time aren't news
+            await self.record_quietly()
+
     async def exploits(self):
         n = await X.refresh_index(self.db, self.session)
         source_ok(self.db, "exploits", n)
@@ -602,7 +645,8 @@ class Fetcher:
             everything.update(cves)
             if r["source"] == "ubuntu":
                 in_notices.update(cves)
-            if versioned and r["source"] != "ubuntu" and versioned.match(INV.product_text(
+            # (CVE-record items came with their affected versions and score: nothing to look up)
+            if versioned and r["source"] not in ("ubuntu", "cverec") and versioned.match(INV.product_text(
                     {"source": r["source"], "title": r["title"], "tags": json.loads(r["tags"] or "[]"),
                      "extra": json.loads(r["extra"] or "{}")})):
                 ours.update(cves)
@@ -613,7 +657,7 @@ class Fetcher:
             if r["source"] in CC.SOURCES:  # the old-CVE check needs their publish dates
                 checked.update(cves)
             # Everything but Ubuntu notices, which carry thousands of CVEs and Ubuntu's own priority.
-            if r["source"] != "ubuntu":
+            if r["source"] not in ("ubuntu", "cverec"):
                 scored.update(cves)
         everything = sorted(everything)
         marks_all = ",".join("?" * len(everything)) or "''"
@@ -969,6 +1013,8 @@ def use_vendor_score(cve, info, vendor):
 
 def build_state(db, inventory=None):
     """inventory: the "what we run" entries to match (default: the saved list)."""
+    # The stored CVE-record items are the saved list's; a draft entry gets its own.
+    draft = CL.items(db, inventory) if inventory is not None else []
     kev = {r["cve"]: dict(r) for r in db.execute("SELECT cve, added, due, ransomware FROM kev")}
     cves = {}
     for r in db.execute("SELECT * FROM cve"):
@@ -981,6 +1027,9 @@ def build_state(db, inventory=None):
             "epssSeries": json.loads(r["epss_series"]) if r["epss_series"] else None,
             "poc": json.loads(r["poc"]) if r["poc"] is not None else None,
         }
+    for c in {c for it in draft for c in it["cves"]} - set(cves):
+        cves[c] = {"id": c, "epss": None, "epssPct": None, "cvss": None, "severity": None, "vector": None,
+                   "ubuntuPriority": None, "ubuntu": None, "kev": kev.get(c), "epssSeries": None, "poc": None}
     for cve_id, info in MS.cve_info(db, cves).items():
         cves[cve_id]["msrc"] = info
         use_vendor_score(cves[cve_id], info, "Microsoft")
@@ -1007,6 +1056,13 @@ def build_state(db, inventory=None):
         use_vendor_score(cves[cve_id], info, "Fortinet")
     for cve_id, info in TN.cve_info(db, cves).items():
         cves[cve_id]["truenas"] = info
+    for cve_id, info in CL.cve_info(db, cves).items():   # what the lookups above don't have (yet)
+        c = cves[cve_id]
+        use_vendor_score(c, info, "the CVE record")
+        c.setdefault("published", info["published"])
+        c.setdefault("record", info["affected"])
+        if info["ssvc"]:
+            c.setdefault("ssvc", info["ssvc"])
     for cve_id, info in VC.cve_info(db, cves).items():
         cves[cve_id]["vulncheck"] = info
     for cve_id, ex in X.exploit_rows(db, cves).items():
@@ -1016,6 +1072,10 @@ def build_state(db, inventory=None):
               for r in db.execute("SELECT * FROM triage")}
     items = [item_row(r, cves, triage) for r in
              db.execute("SELECT * FROM items WHERE active=1 ORDER BY updated DESC, published DESC")]
+    if inventory is not None:
+        items = [i for i in items if i["source"] != "cverec"]
+        items += [{**it, "cves": [cves[c] for c in it["cves"]], "body": None, "firstSeen": 0, "changedAt": 0,
+                   "triage": triage.get(it["id"])} for it in draft]
     sources = {r["name"]: dict(r) for r in db.execute("SELECT * FROM sources")}
     return {"items": items, "sources": sources, "kevTotal": len(kev),
             "vulns": V.build(items, UBUNTU_RELEASES, INV.entries(db) if inventory is None else inventory),
@@ -1171,6 +1231,30 @@ async def announce_nodejs(app):
         await app["hooks"].send_note("nodejs", NJ.title_of(x), TN.shorten(NJ.summary_of(x), 600), facts, x["link"])
 
 
+async def announce_proxmox(app):
+    """One webhook note per batch of new Proxmox VE advisories."""
+    db = app["db"]
+    rows = PX.advisories(db)
+    row = db.execute("SELECT value FROM meta WHERE key='proxmox_seen'").fetchone()
+    seen = set(json.loads(row[0])) if row else None
+    db.execute("INSERT OR REPLACE INTO meta VALUES('proxmox_seen', ?)",
+               (json.dumps(sorted({a["id"] for a in rows} | (seen or set()))),))
+    if seen is None:
+        return  # first run records what's already published
+    new = [a for a in rows if a["id"] not in seen]
+    if not new:
+        return
+    log("alerts: proxmox " + ", ".join(a["id"] for a in new))
+    new.sort(key=lambda a: not a["serious"])
+    fixes = list(dict.fromkeys(f"{f['package']} {f['version']}" for a in new for f in a["fixes"]))
+    title = f"Proxmox VE: {new[0]['title']}" if len(new) == 1 else f"Proxmox VE: {len(new)} new security advisories"
+    body = new[0]["details"] if len(new) == 1 else "; ".join(a["title"] for a in new)
+    await app["hooks"].send_note("proxmox", title, TN.shorten(body, 600), [
+        ("Fixed in", TN.shorten(", ".join(fixes), 300) or "–"), ("Advisories", ", ".join(a["id"] for a in new[:6])),
+        ("CVEs", ", ".join(sorted({c for a in new for c in a["cves"]})[:8]) or "none named")],
+        new[0]["link"] if len(new) == 1 else f"{app['hooks'].base_url}/")
+
+
 async def announce_fortinet(app):
     """One webhook note per batch of new Fortinet advisories for your products (or exploited ones)."""
     db = app["db"]
@@ -1214,6 +1298,16 @@ async def notify_changes(app):
         log("alerts: " + ", ".join(f"{e}:{v['id']}" for e, v, _ in events))
     await hooks.send(events)
     await check_sources(app)
+
+
+async def record_quietly(app):
+    """Older records arriving all at once (a new source catching up): no "Patch soon" flood,
+    but something you run that is being exploited is still said."""
+    record_only = app["fresh"] and app["fetcher"].rounds == 0
+    events = [e for e in app["hooks"].detect(build_state(app["db"])["vulns"], record_only=record_only) if e[0] == "act"]
+    if events:
+        log("alerts: " + ", ".join(f"{e}:{v['id']}" for e, v, _ in events))
+        await app["hooks"].send(events)
 
 
 async def check_sources(app):
@@ -1276,6 +1370,7 @@ async def api_inventory(request):
     checks = IC.all_checks(db, entries)
     return web.json_response({"entries": entries, "counts": counts, "canEdit": user["role"] == "admin",
                               "suggestions": INV.suggestions(items), "checks": checks,
+                              "coverage": {e["id"]: c for e, c in zip(entries, COV.coverage(db, entries))},
                               "problems": IC.problems(checks)})
 
 
@@ -1301,6 +1396,7 @@ def draft_findings(db, body):
 def inventory_changed(app):
     # The person editing the list is looking at the page, so entries that move
     # into Act now / Patch soon because of the edit are recorded, not announced.
+    app["fetcher"].sync_cve_records()
     app["hooks"].detect(build_state(app["db"])["vulns"], record_only=True)
 
 
@@ -1339,7 +1435,8 @@ async def api_inventory_preview(request):
         return web.json_response({"count": 0, "examples": [], "checks": checks})
     draft = {"name": str(body.get("name") or "draft")[:60] or "draft", "terms": terms,
              "version": str(body.get("version") or "")[:120]}
-    return web.json_response({**inventory_preview(db, draft), "checks": checks})
+    return web.json_response({**inventory_preview(db, draft), "checks": checks,
+                              "coverage": COV.coverage(db, [draft])[0]})
 
 
 def inventory_preview(db, draft):
@@ -1743,6 +1840,8 @@ def make_app(db, fetcher):
     fetcher.on_fortinet = lambda: announce_fortinet(app)
     fetcher.on_vmsa = lambda: announce_vmsa(app)
     fetcher.on_nodejs = lambda: announce_nodejs(app)
+    fetcher.on_proxmox = lambda: announce_proxmox(app)
+    fetcher.record_quietly = lambda: record_quietly(app)
     app.router.add_get("/api/charts", api_charts)
     app.router.add_get("/api/settings", api_settings)
     app.router.add_post("/api/settings/radar", api_settings_radar)
